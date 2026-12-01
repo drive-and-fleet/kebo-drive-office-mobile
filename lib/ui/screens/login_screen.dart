@@ -55,7 +55,10 @@ class _LoginScreenState extends State<LoginScreen> {
             ]),
           ),
         );
-        if (chosen != null) return _submit(organizationId: chosen.id);
+        if (chosen != null) {
+          await _submit(organizationId: chosen.id);
+          return;
+        }
       }
     } on ApiException catch (e) {
       setState(() => _error = e.statusCode == 401 ? 'Hibás e-mail-cím vagy jelszó.' : e.message);

@@ -59,7 +59,7 @@ class Session extends ChangeNotifier {
     final result = await api.post('/api/v1/auth/login', body: {
       'email': email.trim(),
       'password': password,
-      if (organizationId != null) 'organizationId': organizationId,
+      'organizationId': ?organizationId,
     }) as Map<String, dynamic>;
     final orgs = result['organizations'];
     if (orgs is List) {
