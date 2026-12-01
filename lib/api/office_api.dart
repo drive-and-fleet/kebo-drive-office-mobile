@@ -69,6 +69,33 @@ class OfficeApi {
     return route is Map ? (route['durationSeconds'] as num?)?.round() : null;
   }
 
+  /// The statuses the order may move to now (the web's buttons come from the same table).
+  Future<List<String>> transitions(String id) async => _list(await api.get('/api/v1/orders/$id/transitions')).map((t) => '${t['toStatus']}').toList();
+  /// A new version of one car's route (the server keeps the locked stops of started trips).
+  Future<void> replaceRoute(String orderId, String orderVehicleId, Json body) => api.put('/api/v1/orders/$orderId/vehicles/$orderVehicleId/route', body: body);
+  /// billing: AUTO (billable only when late), BILLABLE, NOT_BILLABLE.
+  Future<void> cancelLeg(String orderId, String legKey, String reason, String billing) =>
+      api.post('/api/v1/orders/$orderId/legs/$legKey/cancel', body: {'reason': ?(reason.isEmpty ? null : reason), 'billing': billing});
+  Future<void> cancelOrder(String id, String reason, bool notBillable) =>
+      api.post('/api/v1/orders/$id/cancel', body: {'reason': ?(reason.isEmpty ? null : reason), 'notBillable': notBillable});
+  /// Where the trip's car is (polled while the order is open).
+  Future<Json> tracking(String orderId, String legKey) async => Map<String, dynamic>.from(await api.get('/api/v1/orders/$orderId/legs/$legKey/tracking') as Map);
+
+  // ── office protocol (when the driver's app cannot record it) ──
+  Future<Json> inspectionContext(String orderId, String legKey) async =>
+      Map<String, dynamic>.from(await api.get('/api/v1/orders/$orderId/legs/$legKey/inspection-context') as Map);
+  /// Creates the office draft (or returns the open one).
+  Future<String> createInspection(String orderId, String legKey, String type, String formTypeId) async {
+    final r = await api.post('/api/v1/orders/$orderId/legs/$legKey/inspections', body: {'inspectionType': type, 'formTypeId': formTypeId});
+    return '${(r as Map)['id']}';
+  }
+
+  Future<void> saveInspectionValues(String id, List<Json> values, String? generalNote) =>
+      api.put('/api/v1/inspections/$id/values', body: {'values': values, 'generalNote': generalNote});
+  Future<void> attachInspectionPhoto(String id, List<int> bytes, String filename, DateTime takenAt) =>
+      api.postFile('/api/v1/inspections/$id/office-photos', field: 'file', bytes: bytes, filename: filename, fields: {'takenAt': takenAt.toUtc().toIso8601String()});
+  Future<void> completeInspection(String id) => api.post('/api/v1/inspections/$id/complete');
+
   // ── incoming ──
   Future<int> unseenQuoteRequests() async {
     final r = await api.get('/api/v1/quote-requests/unseen-count');

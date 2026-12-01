@@ -21,8 +21,9 @@ jobs:
           channel: stable
           cache: true
       # A web-platform csak az előnézethez kell, ezért nincs a repóban: a CI hozza létre.
-      - run: flutter create . --platforms web --project-name ff_iroda
+      - run: flutter create . --platforms web --project-name ff_iroda && rm -f test/widget_test.dart
       - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
       - run: flutter build web --release --dart-define=PREVIEW=true --dart-define=ADMIN_API_BASE_URL=/backend --dart-define=APP_ENV=teszt
       - uses: actions/upload-artifact@v7
         with:
