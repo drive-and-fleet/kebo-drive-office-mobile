@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../auth/session.dart';
 import '../../api/api_client.dart';
+import '../../api/office_api.dart';
+import '../../auth/session.dart';
 import '../theme.dart';
+import 'today_screen.dart';
 
 /// The signed-in app: the web's dark top bar (service name + FlottaFuvar) and four tabs.
 class Shell extends StatefulWidget {
@@ -15,6 +17,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _tab = 0;
+  late final OfficeApi _api = OfficeApi(widget.session.api);
 
   static const _tabs = [
     (Icons.today_outlined, Icons.today, 'MA'),
@@ -50,7 +53,8 @@ class _ShellState extends State<Shell> {
         ],
       ),
       body: IndexedStack(index: _tab, children: [
-        for (final tab in _tabs) _Placeholder(title: tab.$3),
+        TodayScreen(api: _api),
+        for (final tab in _tabs.skip(1)) _Placeholder(title: tab.$3),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
