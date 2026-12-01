@@ -38,7 +38,13 @@ class StopRules {
     return _flag(r, 'allowMiddle');
   }
 
-  List<Json> typesFor(int index, int count) => types.where((t) => allowed('${t['id']}', index, count)).toList();
+  /// What the drop-down offers, as on the web: the first stop the starting types, every later stop
+  /// any type that may be in the middle or at the end (a middle-only type on the last stop adds the next one).
+  List<Json> typesFor(int index, int count) => types.where((t) {
+        final r = ruleOf('${t['id']}');
+        if (r == null || r['status'] == 'INACTIVE') return false;
+        return index == 0 ? _flag(r, 'allowFirst') : _flag(r, 'allowMiddle') || _flag(r, 'allowLast');
+      }).toList();
   bool driverWaits(String? typeId) => _flag(ruleOf(typeId), 'driverWaits');
 
   /// A middle stop where the driver does not wait: the car is left and taken on later.
@@ -274,6 +280,16 @@ class _RouteEditorState extends State<RouteEditor> {
     _estimate();
   }
 
+  /// A type that cannot end the route picked on the last stop (waiting, leaving the car for later):
+  /// the route goes on – a closing stop is added, back to the pick-up place as it usually is.
+  void _afterTypeChange(int i) {
+    final rules = _rules;
+    if (i != _stops.length - 1 || i == 0 || rules.allowed(_stops[i].typeId, i, _stops.length)) return;
+    final next = EditStop(typeId: rules.dropoffId);
+    if (rules.driverWaits(_stops[i].typeId) || rules.leavesCar(_stops[i].typeId, i, _stops.length + 1)) next.copyPlaceFrom(_stops.first);
+    _stops.add(next);
+  }
+
   void _remove(int i) {
     _stops.removeAt(i).dispose();
     final last = _stops.length - 1;
@@ -425,6 +441,7 @@ class _RouteEditorState extends State<RouteEditor> {
                         items: [for (final t in allowedTypes) DropdownMenuItem(value: '${t['id']}', child: Text('${t['name']}'.toUpperCase(), overflow: TextOverflow.ellipsis))],
                         onChanged: (v) {
                           s.typeId = v;
+                          _afterTypeChange(i);
                           _changed();
                           _estimate();
                         },

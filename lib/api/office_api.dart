@@ -9,6 +9,10 @@ class OfficeApi {
   OfficeApi(this.api);
   final ApiClient api;
 
+  /// The driver service the address book and car registry calls are for. Only a platform admin
+  /// sets it (they choose the service on the new-order form); a service's own office leaves it null.
+  String? serviceOrgId;
+
   // ── orders ──
   /// The trips planned between two instants, for the overview (as the web's Előjegyzések).
   Future<List<Json>> calendar(DateTime from, DateTime to) async => _list(await api.get('/api/v1/orders/calendar',
@@ -33,18 +37,27 @@ class OfficeApi {
   Future<List<Json>> fleets() async =>
       _list(await api.get('/api/v1/directory/partners')).where((p) => p['type'] == 'FLEET_COMPANY' && p['status'] == 'ACTIVE').toList()
         ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+  /// The driver services (for a platform admin's new order).
+  Future<List<Json>> services() async =>
+      _list(await api.get('/api/v1/directory/partners')).where((p) => p['type'] == 'DRIVER_SERVICE' && p['status'] == 'ACTIVE').toList()
+        ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+  /// A service's e-mail settings (whether an order confirmation goes out by default).
+  Future<Json?> emailSettings(String serviceId) async {
+    final v = await api.get('/api/v1/email/settings/$serviceId');
+    return v is Map ? Map<String, dynamic>.from(v) : null;
+  }
   Future<List<Json>> stopTypes() async => _list(await api.get('/api/v1/configuration/stop-types'));
   /// What each stop type does (first / middle / last allowed, the driver waits).
   Future<List<Json>> stopBehaviors() async => _list(await api.get('/api/v1/configuration/stop-behaviors'));
   /// The cars the service has carried (for recognising a plate).
-  Future<List<Json>> serviceVehicles() async => _list(await api.get('/api/v1/service-vehicles'));
+  Future<List<Json>> serviceVehicles() async => _list(await api.get('/api/v1/service-vehicles', query: {'serviceOrgId': serviceOrgId}));
   /// People met before (contacts of earlier orders and the address book).
-  Future<List<Json>> people(String q) async => _list(await api.get('/api/v1/known/people', query: {'q': q}));
+  Future<List<Json>> people(String q) async => _list(await api.get('/api/v1/known/people', query: {'q': q, 'serviceOrgId': serviceOrgId}));
   /// The contacts met earlier at one address.
-  Future<List<Json>> placeContacts(String address) async => _list(await api.get('/api/v1/known/place-contacts', query: {'address': address}));
+  Future<List<Json>> placeContacts(String address) async => _list(await api.get('/api/v1/known/place-contacts', query: {'address': address, 'serviceOrgId': serviceOrgId}));
   /// A car the service has carried before: its make, model and user fill the form.
   Future<Json?> vehicle(String plate) async {
-    final v = await api.get('/api/v1/service-vehicles/lookup', query: {'plate': plate});
+    final v = await api.get('/api/v1/service-vehicles/lookup', query: {'plate': plate, 'serviceOrgId': serviceOrgId});
     return v is Map ? Map<String, dynamic>.from(v) : null;
   }
 
@@ -55,7 +68,7 @@ class OfficeApi {
 
   /// The places met before (company name, address, point, contacts).
   Future<List<Json>> places(String q) async {
-    final r = await api.get('/api/v1/known/places', query: {'q': q});
+    final r = await api.get('/api/v1/known/places', query: {'q': q, 'serviceOrgId': serviceOrgId});
     return r is List ? _list(r) : const [];
   }
 

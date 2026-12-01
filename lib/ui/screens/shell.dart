@@ -69,7 +69,7 @@ class _ShellState extends State<Shell> {
       ),
       body: IndexedStack(index: _tab, children: [
         OverviewScreen(key: _overview, api: _api),
-        NewOrderScreen(api: _api),
+        NewOrderScreen(api: _api, platformAdmin: widget.session.isPlatformAdmin, ownOrgId: widget.session.organizationId),
         RequestsScreen(key: _requests, api: _api, onCount: (n) {
           if (mounted && n != _inbox) setState(() => _inbox = n);
         }),

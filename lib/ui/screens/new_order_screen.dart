@@ -11,8 +11,11 @@ import 'order_screen.dart';
 /// "Új fuvar": the car and its route – any number of stops, as on the web. Recorded by the
 /// office, so the order is accepted at once and a driver can be assigned right after.
 class NewOrderScreen extends StatefulWidget {
-  const NewOrderScreen({super.key, required this.api});
+  const NewOrderScreen({super.key, required this.api, this.platformAdmin = false, this.ownOrgId});
   final OfficeApi api;
+  /// A platform admin picks the driver service first (as on the web); a service's office works for its own.
+  final bool platformAdmin;
+  final String? ownOrgId;
 
   @override
   State<NewOrderScreen> createState() => _NewOrderScreenState();
@@ -22,6 +25,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   late Future<(List<Json>, StopRules)> _setup = _loadSetup();
   StopRules? _rules;
   List<Json> _vehicles = const [];
+  Future<void>? _vehiclesLoading;
+  List<Json> _services = const [];
+  String? _serviceId;
   String? _fleetId;
   final _plate = TextEditingController();
   final _make = TextEditingController();
@@ -34,12 +40,50 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   bool _saving = false;
 
   Future<(List<Json>, StopRules)> _loadSetup() async {
-    final r = await Future.wait([widget.api.fleets(), widget.api.stopTypes(), widget.api.stopBehaviors()]);
+    final r = await Future.wait([
+      widget.api.fleets(),
+      widget.api.stopTypes(),
+      widget.api.stopBehaviors(),
+      if (widget.platformAdmin) widget.api.services(),
+    ]);
     final rules = StopRules(r[1], r[2]);
     _rules = rules;
-    widget.api.serviceVehicles().then((v) => _vehicles = v).catchError((_) => <Json>[]);
+    if (widget.platformAdmin) {
+      _services = r[3];
+      if (_serviceId == null && _services.length == 1) _serviceId = '${_services.first['id']}';
+      widget.api.serviceOrgId = _serviceId;
+    }
+    _loadVehicles();
+    _loadConfirmationDefault();
     if (_stops.isEmpty) _stops = [EditStop(typeId: rules.pickupId), EditStop(typeId: rules.dropoffId)];
     return (r[0], rules);
+  }
+
+  /// The service's car registry (the plates it has carried), as the web's plate field.
+  Future<void> _loadVehicles() {
+    if (widget.platformAdmin && _serviceId == null) {
+      _vehicles = const [];
+      return _vehiclesLoading = Future.value();
+    }
+    return _vehiclesLoading = widget.api.serviceVehicles().then<void>((v) {
+      _vehicles = v;
+    }, onError: (Object _) {});
+  }
+
+  /// As on the web: the confirmation e-mail is on when the service's e-mail settings say so.
+  void _loadConfirmationDefault() {
+    final service = widget.platformAdmin ? _serviceId : widget.ownOrgId;
+    if (service == null) return;
+    widget.api.emailSettings(service).then<void>((s) {
+      if (mounted && s != null) setState(() => _sendConfirmation = s['notifyOrderConfirmation'] != false);
+    }, onError: (Object _) {});
+  }
+
+  void _pickService(String? id) {
+    setState(() => _serviceId = id);
+    widget.api.serviceOrgId = id;
+    _loadVehicles();
+    _loadConfirmationDefault();
   }
 
   // ── the car ──
@@ -48,6 +92,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   Future<List<Suggestion<Json>>> _searchPlate(String q) async {
     final key = _norm(q);
+    // Typed before the registry arrived (or it failed): wait for it / ask again.
+    if (_vehicles.isEmpty) await (_vehiclesLoading ?? _loadVehicles());
+    if (_vehicles.isEmpty && (!widget.platformAdmin || _serviceId != null)) await _loadVehicles();
     return _vehicles
         .where((v) => _norm('${v['registrationNumber']}').contains(key))
         .take(6)
@@ -71,6 +118,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   // ── saving ──
 
   String? _problem() {
+    if (widget.platformAdmin && _serviceId == null) return 'Válassz sofőrszolgálatot.';
     if (_fleetId == null) return 'Válaszd ki a flottakezelőt.';
     if (_plate.text.trim().isEmpty) return 'Add meg a rendszámot.';
     return _rules!.problem(_stops);
@@ -87,6 +135,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     final (stops, legs) = routeBody(_stops, rules);
     final body = <String, dynamic>{
       'fleetOrgId': _fleetId,
+      if (widget.platformAdmin) 'serviceOrgId': _serviceId,
       'notes': ?blank(_notes),
       'sendConfirmation': _sendConfirmation,
       'vehicles': [
@@ -125,8 +174,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         s.dispose();
       }
       _stops = [EditStop(typeId: rules.pickupId), EditStop(typeId: rules.dropoffId)];
-      _sendConfirmation = false;
     });
+    _loadConfirmationDefault();
   }
 
   // ── the form ──
@@ -138,11 +187,17 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       onRetry: () => setState(() => _setup = _loadSetup()),
       builder: (context, setup) {
         final (fleets, rules) = setup;
-        return Column(children: [
-          Expanded(
-            child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
               const SectionHead('Megrendelő és autó'),
               _Block(children: [
+                if (widget.platformAdmin)
+                  DropdownButtonFormField<String>(
+                    initialValue: _serviceId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Sofőrszolgálat'),
+                    items: [for (final f in _services) DropdownMenuItem(value: '${f['id']}', child: Text('${f['name']}', overflow: TextOverflow.ellipsis))],
+                    onChanged: _pickService,
+                  ),
                 DropdownButtonFormField<String>(
                   initialValue: _fleetId,
                   isExpanded: true,
@@ -172,32 +227,42 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
               ]),
               SectionHead('Útvonal (${_stops.length} megálló, ${_stops.length - 1} út)'),
               RouteEditor(api: widget.api, rules: rules, stops: _stops, onChanged: () => setState(() {})),
-              const SectionHead('Egyéb'),
+              const SectionHead('Megjegyzés'),
               _Block(children: [
-                TextField(controller: _notes, maxLines: 3, decoration: const InputDecoration(labelText: 'Megjegyzés a fuvarhoz')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _sendConfirmation,
-                  onChanged: (v) => setState(() => _sendConfirmation = v),
-                  title: const Text('Visszaigazolás küldése a flottakezelőnek'),
+                TextField(
+                  controller: _notes,
+                  minLines: 3,
+                  maxLines: 6,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Megjegyzés a fuvarhoz',
+                    hintText: 'Amit a fuvarról tudni kell (opcionális)',
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    alignLabelWithHint: true,
+                  ),
                 ),
               ]),
-            ]),
-          ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              decoration: const BoxDecoration(color: AppColors.sheet000, border: Border(top: BorderSide(color: AppColors.rule))),
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                onPressed: _saving ? null : _save,
-                icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check),
-                label: const Text('FUVAR RÖGZÍTÉSE'),
+              const SectionHead('Visszaigazolás'),
+              _Block(children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _sendConfirmation,
+                  onChanged: (v) => setState(() => _sendConfirmation = v ?? false),
+                  title: const Text('Megrendelés-visszaigazolás küldése e-mailben'),
+                  subtitle: const Text('A flottakezelő céges címére megy, PDF-fel. Alapból az e-mail beállítások szerint.'),
+                ),
+              ]),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  onPressed: _saving ? null : _save,
+                  icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check),
+                  label: const Text('FUVAR RÖGZÍTÉSE'),
+                ),
               ),
-            ),
-          ),
-        ]);
+            ]);
       },
     );
   }

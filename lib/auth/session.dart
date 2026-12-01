@@ -28,6 +28,7 @@ class Session extends ChangeNotifier {
 
   String? userName;
   String? organizationName;
+  String? organizationId;
   Set<String> roles = {};
   bool expired = false;
 
@@ -97,6 +98,7 @@ class Session extends ChangeNotifier {
     api.token = null;
     userName = null;
     organizationName = null;
+    organizationId = null;
     roles = {};
     this.expired = expired;
     try {
@@ -106,7 +108,9 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> _loadProfile(String token) async {
-    roles = {...(_claims(token)['roles'] as List? ?? const []).map((r) => '$r')};
+    final claims = _claims(token);
+    roles = {...(claims['roles'] as List? ?? const []).map((r) => '$r')};
+    organizationId = claims['organizationId']?.toString();
     final me = await api.get('/api/v1/auth/me') as Map<String, dynamic>;
     final name = [me['lastName'], me['firstName']].where((p) => p != null && '$p'.trim().isNotEmpty).join(' ');
     userName = name.isEmpty ? (me['email'] as String?) : name;

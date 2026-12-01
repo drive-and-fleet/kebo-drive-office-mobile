@@ -117,9 +117,7 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
       body: AsyncBody<StopRules>(
         future: _setup,
         onRetry: () => setState(() => _setup = _load()),
-        builder: (context, rules) => Column(children: [
-          Expanded(
-            child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        builder: (context, rules) => ListView(padding: const EdgeInsets.only(bottom: 24), children: [
               Container(
                 color: AppColors.sheet000,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -144,22 +142,16 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
                 ),
               SectionHead('Útvonal (${_stops.length} megálló, ${_stops.length - 1} út)'),
               RouteEditor(api: widget.api, rules: rules, stops: _stops, locks: _locks, onChanged: () => setState(() {})),
-            ]),
-          ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              decoration: const BoxDecoration(color: AppColors.sheet000, border: Border(top: BorderSide(color: AppColors.rule))),
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                onPressed: _saving ? null : () => _save(rules),
-                icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check),
-                label: const Text('ÚTVONAL MENTÉSE'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  onPressed: _saving ? null : () => _save(rules),
+                  icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check),
+                  label: const Text('ÚTVONAL MENTÉSE'),
+                ),
               ),
-            ),
-          ),
-        ]),
+            ]),
       ),
     );
   }
