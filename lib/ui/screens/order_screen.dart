@@ -8,6 +8,7 @@ import '../format.dart';
 import '../labels.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/route_editor.dart' show StopRules;
 import 'office_protocol_screen.dart';
 import 'protocol_screen.dart';
 import 'route_edit_screen.dart';
@@ -30,10 +31,15 @@ class _OrderScreenState extends State<OrderScreen> {
   void initState() {
     super.initState();
     _reload();
+    Future.wait([widget.api.stopTypes(), widget.api.stopBehaviors()]).then<void>((r) {
+      if (mounted) setState(() => _rules = StopRules(r[0], r[1]));
+    }, onError: (Object _) {});
   }
 
   String? _status;
   List<String> _transitions = const [];
+  /// The stop types, for the colour of the stop numbers (grey until they arrive).
+  StopRules? _rules;
 
   void _reload() {
     setState(() => _order = widget.api.order(widget.orderId).then((o) {
@@ -206,6 +212,7 @@ class _OrderScreenState extends State<OrderScreen> {
               for (final vehicle in ((data['vehicles'] as List?) ?? const []).cast<Json>())
                 _VehicleSection(
                   api: widget.api,
+                  rules: _rules,
                   vehicle: vehicle,
                   order: data['order'] as Json,
                   onAssign: (leg) => _assign(leg),
@@ -316,6 +323,7 @@ class _Fact extends StatelessWidget {
 class _VehicleSection extends StatelessWidget {
   const _VehicleSection({
     required this.api,
+    required this.rules,
     required this.vehicle,
     required this.order,
     required this.onAssign,
@@ -326,6 +334,7 @@ class _VehicleSection extends StatelessWidget {
     required this.onRecord,
   });
   final OfficeApi api;
+  final StopRules? rules;
   final Json vehicle;
   final Json order;
   final void Function(Json leg) onAssign;
@@ -369,10 +378,11 @@ class _VehicleSection extends StatelessWidget {
               IconButton(tooltip: 'Hívás', icon: const Icon(Icons.phone_outlined), onPressed: () => openUri(context, telUri('${vehicle['userPhone']}'))),
           ]),
         ),
-      const SectionHead('Útvonal'),
+      _BandHead('Útvonal', '${stops.length} megálló'),
+      if (!routeEditable) const SizedBox(height: 12),
       if (routeEditable)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
           child: OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
             onPressed: onEditRoute,
@@ -381,11 +391,17 @@ class _VehicleSection extends StatelessWidget {
           ),
         ),
       for (var i = 0; i < stops.length; i++) ...[
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: _StopCard(stop: stops[i], index: i)),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: _StopCard(
+          stop: stops[i],
+          index: i,
+          color: rules?.colorOf(stops[i]['stopTypeId']?.toString(), i, stops.length, behavior: stops[i]['stopType']?.toString()) ?? AppColors.panel900,
+        )),
         if (i < stops.length - 1)
           _LegConnector(leg: _first(legs.where((l) => l['fromStopKey'] == stops[i]['stopKey'] && l['toStopKey'] == stops[i + 1]['stopKey']))),
       ],
-      const SectionHead('Utak', hint: 'sofőr, időpontok, jegyzőkönyvek'),
+      const SizedBox(height: 28),
+      _BandHead('Utak', '${legs.length} út · sofőr, időpontok, jegyzőkönyvek'),
+      const SizedBox(height: 12),
       for (final leg in legs)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -416,10 +432,30 @@ String placeName(Json? stop) {
   return company.isNotEmpty ? company : '${stop['addressLine'] ?? '—'}';
 }
 
+/// A section of the order on a dark band, so the route and the trips never run together.
+class _BandHead extends StatelessWidget {
+  const _BandHead(this.title, this.hint);
+  final String title;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 16),
+        color: AppColors.panel900,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Text(title.toUpperCase(), style: const TextStyle(fontFamily: condensed, fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: Colors.white)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(hint, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFFB7C3CC)))),
+        ]),
+      );
+}
+
 class _StopCard extends StatelessWidget {
-  const _StopCard({required this.stop, required this.index});
+  const _StopCard({required this.stop, required this.index, required this.color});
   final Json stop;
   final int index;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -433,7 +469,7 @@ class _StopCard extends StatelessWidget {
         Container(
           width: 30,
           height: 30,
-          color: AppColors.panel900,
+          color: color,
           alignment: Alignment.center,
           child: Text('${index + 1}', style: const TextStyle(fontFamily: condensed, fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
         ),

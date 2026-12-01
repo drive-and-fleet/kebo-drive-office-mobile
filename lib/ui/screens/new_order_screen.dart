@@ -27,6 +27,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   List<Json> _vehicles = const [];
   Future<void>? _vehiclesLoading;
   List<Json> _services = const [];
+  List<Json> _templates = const [];
   String? _serviceId;
   String? _fleetId;
   final _plate = TextEditingController();
@@ -55,6 +56,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     }
     _loadVehicles();
     _loadConfirmationDefault();
+    widget.api.routeTemplates().then<void>((t) {
+      if (mounted) setState(() => _templates = t);
+    }, onError: (Object _) {});
     if (_stops.isEmpty) _stops = [EditStop(typeId: rules.pickupId), EditStop(typeId: rules.dropoffId)];
     return (r[0], rules);
   }
@@ -226,7 +230,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 ]),
               ]),
               SectionHead('Útvonal (${_stops.length} megálló, ${_stops.length - 1} út)'),
-              RouteEditor(api: widget.api, rules: rules, stops: _stops, onChanged: () => setState(() {})),
+              RouteEditor(api: widget.api, rules: rules, stops: _stops, templates: _templates, onChanged: () => setState(() {})),
               const SectionHead('Megjegyzés'),
               _Block(children: [
                 TextField(
