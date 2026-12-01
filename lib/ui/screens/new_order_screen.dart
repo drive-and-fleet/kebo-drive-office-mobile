@@ -308,6 +308,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               decoration: const BoxDecoration(color: AppColors.sheet000, border: Border(top: BorderSide(color: AppColors.rule))),
               child: FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                 onPressed: _saving ? null : () => _save(stopTypes),
                 icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check),
                 label: const Text('FUVAR RÖGZÍTÉSE'),
