@@ -91,8 +91,9 @@ class _OfficeProtocolScreenState extends State<OfficeProtocolScreen> {
     for (final field in _fields(form)) {
       final def = _def(field);
       final id = '${def['id']}';
-      final raw = _values[id];
-      if (raw == null || (raw is String && raw.trim().isEmpty) || (raw is List && raw.isEmpty)) continue;
+      // A switch is always a value: off is "nem" (a required one is answered either way).
+      final raw = def['dataType'] == 'BOOLEAN' ? _values[id] == true : _values[id];
+      if (raw == null || (raw is String && raw.trim().isEmpty) || (raw is Set && raw.isEmpty)) continue;
       switch (def['dataType']) {
         case 'NUMBER':
           out.add({'fieldDefinitionId': id, 'valueNumber': '$raw'.replaceAll(',', '.').trim()});
@@ -128,7 +129,7 @@ class _OfficeProtocolScreenState extends State<OfficeProtocolScreen> {
     final form = _form;
     if (form == null) return;
     final values = _payload(form);
-    if (values.isEmpty && _note.text.trim().isEmpty && _shots.isEmpty) {
+    if (!values.any((v) => v['valueBoolean'] == null) && _note.text.trim().isEmpty && _shots.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tölts ki legalább egy mezőt, a megjegyzést, vagy készíts fotót.')));
       return;
     }
@@ -257,7 +258,7 @@ class _OfficeProtocolScreenState extends State<OfficeProtocolScreen> {
                         ),
                       ]),
                     ),
-                    SectionHead('Fotók (${_shots.length})', hint: 'a lezáráskor feltöltődnek'),
+                    SectionHead('Fotók (${_shots.length})', hint: 'mentéskor töltődnek fel'),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(children: [
