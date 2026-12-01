@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'auth/session.dart';
-import 'config/app_config.dart';
 import 'ui/screens/login_screen.dart';
 import 'ui/screens/shell.dart';
 import 'ui/theme.dart';
@@ -22,9 +21,6 @@ class OfficeApp extends StatelessWidget {
         locale: const Locale('hu'),
         supportedLocales: const [Locale('hu')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        builder: AppConfig.isTeszt
-            ? (context, child) => Banner(message: 'TESZT', location: BannerLocation.topEnd, child: child!)
-            : null,
         home: session.isSignedIn ? Shell(key: const ValueKey('shell'), session: session) : LoginScreen(session: session),
       ),
     );

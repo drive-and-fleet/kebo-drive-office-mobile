@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/office_api.dart';
 import '../../auth/session.dart';
+import '../../config/app_config.dart';
 import '../theme.dart';
+import 'order_screen.dart';
 import 'today_screen.dart';
 
 /// The signed-in app: the web's dark top bar (service name + FlottaFuvar) and four tabs.
@@ -18,6 +20,17 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _tab = 0;
   late final OfficeApi _api = OfficeApi(widget.session.api);
+
+  @override
+  void initState() {
+    super.initState();
+    // Design preview only: open an order straight from the page URL (`?order=`).
+    final order = AppConfig.preview ? Uri.base.queryParameters['order'] : null;
+    if (order != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) =>
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => OrderScreen(api: _api, orderId: order))));
+    }
+  }
 
   static const _tabs = [
     (Icons.today_outlined, Icons.today, 'MA'),
@@ -34,7 +47,10 @@ class _ShellState extends State<Shell> {
         toolbarHeight: 60,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text((session.organizationName ?? 'FlottaFuvar').toUpperCase(), overflow: TextOverflow.ellipsis),
-          const Text('FlottaFuvar · Iroda', style: TextStyle(fontFamily: sans, fontSize: 12, letterSpacing: 0.2, fontWeight: FontWeight.w400, color: AppColors.panelDim)),
+          Row(children: [
+            const Text('FlottaFuvar · Iroda', style: TextStyle(fontFamily: sans, fontSize: 12, letterSpacing: 0.2, fontWeight: FontWeight.w400, color: AppColors.panelDim)),
+            if (AppConfig.isTeszt) ...[const SizedBox(width: 8), const TestTag()],
+          ]),
         ]),
         actions: [
           PopupMenuButton<String>(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
 import '../../auth/session.dart';
+import '../../config/app_config.dart';
 import '../theme.dart';
 
 /// Sign-in with the same account as the web admin.
@@ -80,8 +81,10 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Text('FLOTTAFUVAR',
                     style: TextStyle(fontFamily: condensed, fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: 2, color: AppColors.panelInk)),
-                const Text('Iroda – a sofőrszolgálat mobilon',
-                    style: TextStyle(fontSize: 15, color: AppColors.panelDim)),
+                Row(children: [
+                  const Text('Iroda – a sofőrszolgálat mobilon', style: TextStyle(fontSize: 15, color: AppColors.panelDim)),
+                  if (AppConfig.isTeszt) ...[const SizedBox(width: 8), const TestTag()],
+                ]),
                 const SizedBox(height: 24),
                 Container(
                   color: AppColors.sheet000,

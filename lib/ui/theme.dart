@@ -162,3 +162,15 @@ class Caption extends StatelessWidget {
         style: TextStyle(fontFamily: condensed, fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: color),
       );
 }
+
+/// The test build's mark in the top bar (instead of a ribbon over the account button).
+class TestTag extends StatelessWidget {
+  const TestTag({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        color: AppColors.signalAmber,
+        child: const Text('TESZT', style: TextStyle(fontFamily: condensed, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1, color: Colors.white)),
+      );
+}
