@@ -6,9 +6,11 @@ import '../../auth/session.dart';
 import '../../config/app_config.dart';
 import '../theme.dart';
 import 'order_screen.dart';
-import 'today_screen.dart';
+import 'new_order_screen.dart';
+import 'overview_screen.dart';
+import 'requests_screen.dart';
 
-/// The signed-in app: the web's dark top bar (service name + FlottaFuvar) and four tabs.
+/// The signed-in app: the web's dark top bar (service name + FlottaFuvar) and three tabs, "Új fuvar" in the middle.
 class Shell extends StatefulWidget {
   const Shell({super.key, required this.session});
   final Session session;
@@ -32,12 +34,9 @@ class _ShellState extends State<Shell> {
     }
   }
 
-  static const _tabs = [
-    (Icons.today_outlined, Icons.today, 'MA'),
-    (Icons.inbox_outlined, Icons.inbox, 'IGÉNYEK'),
-    (Icons.add_box_outlined, Icons.add_box, 'ÚJ FUVAR'),
-    (Icons.local_shipping_outlined, Icons.local_shipping, 'FUVAROK'),
-  ];
+  int _inbox = 0;
+  final _overview = GlobalKey<OverviewScreenState>();
+  final _requests = GlobalKey<RequestsScreenState>();
 
   @override
   Widget build(BuildContext context) {
@@ -69,14 +68,27 @@ class _ShellState extends State<Shell> {
         ],
       ),
       body: IndexedStack(index: _tab, children: [
-        TodayScreen(api: _api),
-        for (final tab in _tabs.skip(1)) _Placeholder(title: tab.$3),
+        OverviewScreen(key: _overview, api: _api),
+        NewOrderScreen(api: _api),
+        RequestsScreen(key: _requests, api: _api, onCount: (n) {
+          if (mounted && n != _inbox) setState(() => _inbox = n);
+        }),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) {
+          setState(() => _tab = i);
+          if (i == 0) _overview.currentState?.reload();
+          if (i == 2) _requests.currentState?.reload();
+        },
         destinations: [
-          for (final tab in _tabs) NavigationDestination(icon: Icon(tab.$1), selectedIcon: Icon(tab.$2), label: tab.$3),
+          const NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'ÁTTEKINTÉS'),
+          const NavigationDestination(icon: Icon(Icons.add_circle_outline, size: 30), selectedIcon: Icon(Icons.add_circle, size: 30), label: 'ÚJ FUVAR'),
+          NavigationDestination(
+            icon: Badge(isLabelVisible: _inbox > 0, label: Text('$_inbox'), backgroundColor: AppColors.signalAmber, child: const Icon(Icons.inbox_outlined)),
+            selectedIcon: Badge(isLabelVisible: _inbox > 0, label: Text('$_inbox'), backgroundColor: AppColors.signalAmber, child: const Icon(Icons.inbox)),
+            label: 'IGÉNYEK',
+          ),
         ],
       ),
     );
@@ -109,18 +121,4 @@ class _ShellState extends State<Shell> {
       messenger.showSnackBar(SnackBar(content: Text(e.statusCode == 401 ? 'A jelenlegi jelszó nem helyes.' : e.message)));
     }
   }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.title});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Caption(title),
-          const SizedBox(height: 8),
-          const Text('Hamarosan', style: TextStyle(color: AppColors.ink600)),
-        ]),
-      );
 }

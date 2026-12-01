@@ -2,26 +2,68 @@ import 'api_client.dart';
 
 typedef Json = Map<String, dynamic>;
 
+List<Json> _list(dynamic v) => ((v as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
 /// The fleet-admin-api calls the office app makes (the same ones as the web admin).
 class OfficeApi {
   OfficeApi(this.api);
   final ApiClient api;
 
-  /// The trips planned between two days (inclusive), for "Ma".
-  Future<List<Json>> calendar(String from, String to) async =>
-      ((await api.get('/api/v1/orders/calendar', query: {'from': from, 'to': to})) as List).cast<Json>();
+  // ── orders ──
+  /// The trips planned between two instants, for the overview (as the web's Előjegyzések).
+  Future<List<Json>> calendar(DateTime from, DateTime to) async => _list(await api.get('/api/v1/orders/calendar',
+      query: {'from': from.toUtc().toIso8601String(), 'to': to.toUtc().toIso8601String()}));
 
-  Future<Json> order(String id) async => (await api.get('/api/v1/orders/$id')) as Json;
+  Future<Json> order(String id) async => Map<String, dynamic>.from(await api.get('/api/v1/orders/$id') as Map);
+  Future<List<Json>> orders({String? status}) async => _list(await api.get('/api/v1/orders', query: {'status': status}));
+  Future<Json> documentation(String id) async => Map<String, dynamic>.from(await api.get('/api/v1/orders/$id/documentation') as Map);
 
-  Future<List<Json>> orders({String? status}) async =>
-      ((await api.get('/api/v1/orders', query: {'status': status})) as List).cast<Json>();
+  Future<Json> createOrder(Json body) async => Map<String, dynamic>.from(await api.post('/api/v1/orders', body: body) as Map);
+  Future<void> accept(String id) => api.post('/api/v1/orders/$id/accept');
+  Future<void> reject(String id, String reason) => api.post('/api/v1/orders/$id/reject', body: {'reason': reason});
 
-  /// The drivers of the signed-in service (active ones can be assigned).
-  Future<List<Json>> drivers() async => ((await api.get('/api/v1/directory/drivers')) as List).cast<Json>();
-
+  // ── drivers ──
+  Future<List<Json>> drivers() async => _list(await api.get('/api/v1/directory/drivers'));
   Future<void> assign(String orderId, String legKey, String driverId) =>
       api.post('/api/v1/orders/$orderId/legs/$legKey/assign', body: {'driverId': driverId});
+  Future<void> unassign(String orderId, String legKey) => api.post('/api/v1/orders/$orderId/legs/$legKey/unassign');
 
-  Future<void> unassign(String orderId, String legKey) =>
-      api.post('/api/v1/orders/$orderId/legs/$legKey/unassign', body: const {});
+  // ── what a new order needs ──
+  /// The service's fleet companies (its partners).
+  Future<List<Json>> fleets() async =>
+      _list(await api.get('/api/v1/directory/partners')).where((p) => p['type'] == 'FLEET_COMPANY' && p['status'] == 'ACTIVE').toList()
+        ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+  Future<List<Json>> stopTypes() async => _list(await api.get('/api/v1/configuration/stop-types'));
+  /// A car the service has carried before: its make, model and user fill the form.
+  Future<Json?> vehicle(String plate) async {
+    final v = await api.get('/api/v1/service-vehicles/lookup', query: {'plate': plate});
+    return v is Map ? Map<String, dynamic>.from(v) : null;
+  }
+
+  Future<List<Json>> suggest(String q) async {
+    final r = await api.get('/api/v1/geo/suggest', query: {'q': q});
+    return r is Map ? _list(r['items']) : const [];
+  }
+
+  /// The places met before (company name, address, point, contacts).
+  Future<List<Json>> places(String q) async {
+    final r = await api.get('/api/v1/known/places', query: {'q': q});
+    return r is List ? _list(r) : const [];
+  }
+
+  /// Driving time in seconds between two points (null: no route or not set up).
+  Future<int?> driveSeconds(double fromLat, double fromLon, double toLat, double toLon, DateTime departAt) async {
+    final r = await api.get('/api/v1/geo/route', query: {
+      'fromLat': '$fromLat', 'fromLon': '$fromLon', 'toLat': '$toLat', 'toLon': '$toLon',
+      'departAt': departAt.toUtc().toIso8601String(),
+    });
+    final route = r is Map ? r['route'] : null;
+    return route is Map ? (route['durationSeconds'] as num?)?.round() : null;
+  }
+
+  // ── incoming ──
+  Future<List<Json>> quoteRequests() async => _list(await api.get('/api/v1/quote-requests'));
+  Future<void> quoteSeen(String id) => api.put('/api/v1/quote-requests/$id/seen');
+  Future<List<Json>> inboundEmails() async => _list(await api.get('/api/v1/inbound-emails'));
+  Future<Json> inboundEmail(String id) async => Map<String, dynamic>.from(await api.get('/api/v1/inbound-emails/$id') as Map);
 }

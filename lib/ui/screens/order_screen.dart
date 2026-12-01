@@ -5,6 +5,7 @@ import '../format.dart';
 import '../labels.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'protocol_screen.dart';
 
 /// "Fuvar részletei": the order, its cars, the route and its trips – with driver assignment.
 class OrderScreen extends StatefulWidget {
@@ -26,7 +27,35 @@ class _OrderScreenState extends State<OrderScreen> {
     _reload();
   }
 
-  void _reload() => setState(() => _order = widget.api.order(widget.orderId));
+  String? _status;
+
+  void _reload() => setState(() => _order = widget.api.order(widget.orderId).then((o) {
+        if (mounted) setState(() => _status = '${(o['order'] as Map?)?['status']}');
+        return o;
+      }));
+
+  Future<void> _accept() => _run(() => widget.api.accept(widget.orderId), 'A fuvarigény elfogadva. Jöhet a sofőr kiosztása.');
+
+  Future<void> _reject() async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Fuvarigény elutasítása'),
+        content: TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(labelText: 'Indoklás (a flottakezelő látja)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('MÉGSE')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.signalRed),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('ELUTASÍTÁS'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _run(() => widget.api.reject(widget.orderId, reason.text.trim()), 'A fuvarigény elutasítva.');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +64,25 @@ class _OrderScreenState extends State<OrderScreen> {
         title: const Text('FUVAR RÉSZLETEI'),
         actions: [IconButton(tooltip: 'Frissítés', onPressed: _reload, icon: const Icon(Icons.refresh))],
       ),
+      bottomNavigationBar: _status == 'REQUESTED'
+          ? SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                decoration: const BoxDecoration(color: AppColors.sheet000, border: Border(top: BorderSide(color: AppColors.rule))),
+                child: Row(children: [
+                  Expanded(child: OutlinedButton(onPressed: _busy ? null : _reject, child: const Text('ELUTASÍTÁS'))),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: AppColors.signalGreen),
+                      onPressed: _busy ? null : _accept,
+                      child: const Text('ELFOGADÁS'),
+                    ),
+                  ),
+                ]),
+              ),
+            )
+          : null,
       body: Stack(children: [
         AsyncBody<Json>(
           future: _order,
@@ -52,6 +100,8 @@ class _OrderScreenState extends State<OrderScreen> {
                   order: data['order'] as Json,
                   onAssign: (leg) => _assign(leg),
                   onUnassign: (leg) => _unassign(leg),
+                  onProtocol: (leg, type) => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ProtocolScreen(api: widget.api, orderId: widget.orderId, legKey: '${leg['legKey']}', type: type))),
                 ),
             ]),
           ),
@@ -151,11 +201,12 @@ class _Fact extends StatelessWidget {
 }
 
 class _VehicleSection extends StatelessWidget {
-  const _VehicleSection({required this.vehicle, required this.order, required this.onAssign, required this.onUnassign});
+  const _VehicleSection({required this.vehicle, required this.order, required this.onAssign, required this.onUnassign, required this.onProtocol});
   final Json vehicle;
   final Json order;
   final void Function(Json leg) onAssign;
   final void Function(Json leg) onUnassign;
+  final void Function(Json leg, String type) onProtocol;
 
   @override
   Widget build(BuildContext context) {
@@ -205,6 +256,7 @@ class _VehicleSection extends StatelessWidget {
             canAssign: orderOpen && ['PLANNED', 'ASSIGNED'].contains(leg['status']),
             onAssign: () => onAssign(leg),
             onUnassign: () => onUnassign(leg),
+            onProtocol: (type) => onProtocol(leg, type),
           ),
         ),
     ]);
@@ -301,112 +353,177 @@ class _LegConnector extends StatelessWidget {
 }
 
 class _LegCard extends StatelessWidget {
-  const _LegCard({required this.leg, required this.from, required this.to, required this.canAssign, required this.onAssign, required this.onUnassign});
+  const _LegCard({
+    required this.leg,
+    required this.from,
+    required this.to,
+    required this.canAssign,
+    required this.onAssign,
+    required this.onUnassign,
+    required this.onProtocol,
+  });
   final Json leg;
   final Json? from;
   final Json? to;
   final bool canAssign;
   final VoidCallback onAssign;
   final VoidCallback onUnassign;
+  final void Function(String type) onProtocol;
 
   @override
   Widget build(BuildContext context) {
-    final hasDriver = leg['driverId'] != null;
+    final driver = '${leg['driverName'] ?? ''}'.trim();
     final estimated = to?['plannedEstimated'] == true || to?['plannedEstimated'] == 1;
-    return Sheet(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('${leg['sequenceNo']}. út', style: const TextStyle(fontFamily: condensed, fontSize: 18, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          StatusPlate('${leg['status']}'),
-        ]),
-        const SizedBox(height: 4),
-        Text('${placeName(from)} → ${placeName(to)}', style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 10),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: _PlanActual(title: 'Felvétel', planned: fmtDateTime(leg['plannedStart']), actual: leg['actualStart'] == null ? '—' : fmtAfter(leg['plannedStart'], leg['actualStart']))),
-          Expanded(
-            child: _PlanActual(
-              title: 'Leadás',
-              planned: '${estimated ? '~ ' : ''}${fmtDateTime(leg['plannedEnd'])}',
-              actual: leg['actualEnd'] != null ? fmtAfter(leg['plannedEnd'], leg['actualEnd']) : (leg['actualStart'] != null ? 'úton' : '—'),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: _Protocol(title: 'Átvételi jkv.', inspection: leg['pickupInspection'] as Json?)),
-          Expanded(child: _Protocol(title: 'Leadási jkv.', inspection: leg['dropoffInspection'] as Json?)),
-        ]),
-        const SizedBox(height: 10),
-        const Caption('Sofőr'),
-        const SizedBox(height: 2),
-        hasDriver
-            ? Text('${leg['driverName']}'.trim(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))
-            : const Text('Nincs sofőr', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.signalAmber)),
-        if (leg['status'] == 'CANCELLED' && '${leg['cancellationReason'] ?? ''}'.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Text('Lemondás oka: ${leg['cancellationReason']}', style: const TextStyle(color: AppColors.signalRed))),
-        if (canAssign) ...[
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: onAssign,
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                label: Text(hasDriver ? 'MÁSIK SOFŐR' : 'SOFŐR KIOSZTÁSA'),
-              ),
-            ),
-            if (hasDriver && leg['status'] == 'ASSIGNED') ...[
-              const SizedBox(width: 8),
-              OutlinedButton(onPressed: onUnassign, child: const Text('LEVÉTEL')),
-            ],
+    final started = leg['actualStart'] != null;
+    final pickup = leg['pickupInspection'] as Map?;
+    final dropoff = leg['dropoffInspection'] as Map?;
+    return Container(
+      decoration: BoxDecoration(color: AppColors.sheet000, border: Border.all(color: AppColors.rule)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Head: "1. út" and status on the sheet-100 band, the route under it.
+        Container(
+          color: AppColors.sheet100,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Row(children: [
+            Text('${leg['sequenceNo']}. ÚT', style: const TextStyle(fontFamily: condensed, fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+            const Spacer(),
+            StatusPlate('${leg['status']}'),
           ]),
-        ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _Line(caption: 'Honnan', value: placeName(from)),
+            _Line(caption: 'Hová', value: placeName(to)),
+            _Line(
+              caption: 'Sofőr',
+              child: driver.isEmpty
+                  ? const Text('Nincs sofőr', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.signalAmber))
+                  : Text(driver, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ]),
+        ),
+        // Times: a small table, planned against actual.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+          child: Table(
+            columnWidths: const {0: FixedColumnWidth(84), 1: FlexColumnWidth(), 2: FlexColumnWidth()},
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            border: const TableBorder(horizontalInside: BorderSide(color: AppColors.rule)),
+            children: [
+              const TableRow(children: [SizedBox(), _Th('Terv'), _Th('Tény')]),
+              TableRow(children: [
+                const _Th('Felvétel', left: true),
+                _Td(fmtDateTime(leg['plannedStart'])),
+                _Td(started ? fmtAfter(leg['plannedStart'], leg['actualStart']) : '—'),
+              ]),
+              TableRow(children: [
+                const _Th('Leadás', left: true),
+                _Td('${estimated ? '~ ' : ''}${fmtDateTime(leg['plannedEnd'])}', color: estimated ? AppColors.signalAmber : null),
+                _Td(leg['actualEnd'] != null ? fmtAfter(leg['plannedEnd'], leg['actualEnd']) : (started ? 'úton' : '—')),
+              ]),
+            ],
+          ),
+        ),
+        const Divider(),
+        _ProtocolRow(title: 'Átvételi jegyzőkönyv', inspection: pickup, onOpen: () => onProtocol('PICKUP')),
+        const Divider(),
+        _ProtocolRow(title: 'Leadási jegyzőkönyv', inspection: dropoff, onOpen: () => onProtocol('DROPOFF')),
+        if (leg['status'] == 'CANCELLED' && '${leg['cancellationReason'] ?? ''}'.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: Text('Lemondás oka: ${leg['cancellationReason']}', style: const TextStyle(color: AppColors.signalRed)),
+          ),
+        if (canAssign)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: onAssign,
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  label: Text(driver.isEmpty ? 'SOFŐR KIOSZTÁSA' : 'MÁSIK SOFŐR'),
+                ),
+              ),
+              if (driver.isNotEmpty && leg['status'] == 'ASSIGNED') ...[
+                const SizedBox(width: 8),
+                OutlinedButton(onPressed: onUnassign, child: const Text('LEVÉTEL')),
+              ],
+            ]),
+          ),
       ]),
     );
   }
 }
 
-class _PlanActual extends StatelessWidget {
-  const _PlanActual({required this.title, required this.planned, required this.actual});
-  final String title;
-  final String planned;
-  final String actual;
+class _Line extends StatelessWidget {
+  const _Line({required this.caption, this.value, this.child});
+  final String caption;
+  final String? value;
+  final Widget? child;
 
   @override
-  Widget build(BuildContext context) {
-    Widget line(String tag, String value) => Row(children: [
-          SizedBox(width: 38, child: Text(tag, style: const TextStyle(fontFamily: condensed, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.ink600))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 14, fontFeatures: tabular))),
-        ]);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Caption(title),
-      const SizedBox(height: 2),
-      line('TERV', planned),
-      line('TÉNY', actual),
-    ]);
-  }
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 72, child: Padding(padding: const EdgeInsets.only(top: 2), child: Caption(caption))),
+          Expanded(child: child ?? Text(value ?? '—', style: const TextStyle(fontWeight: FontWeight.w600))),
+        ]),
+      );
 }
 
-class _Protocol extends StatelessWidget {
-  const _Protocol({required this.title, required this.inspection});
+class _Th extends StatelessWidget {
+  const _Th(this.text, {this.left = false});
+  final String text;
+  final bool left;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(text.toUpperCase(),
+            style: TextStyle(fontFamily: condensed, fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: left ? AppColors.ink900 : AppColors.ink600)),
+      );
+}
+
+class _Td extends StatelessWidget {
+  const _Td(this.text, {this.color});
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(text, style: TextStyle(fontSize: 14, fontFeatures: tabular, fontWeight: FontWeight.w500, color: color)),
+      );
+}
+
+class _ProtocolRow extends StatelessWidget {
+  const _ProtocolRow({required this.title, required this.inspection, required this.onOpen});
   final String title;
-  final Json? inspection;
+  final Map? inspection;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final i = inspection;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Caption(title),
-      const SizedBox(height: 4),
-      if (i == null)
-        const Text('—', style: TextStyle(color: AppColors.ink600))
-      else
-        Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          StatusPlate('${i['status']}'),
-          Text(i['createdVia'] == 'ADMIN' ? 'Iroda' : 'Sofőr', style: const TextStyle(fontSize: 13)),
+    final done = i != null && i['status'] == 'COMPLETED';
+    return InkWell(
+      onTap: done ? onOpen : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        child: Row(children: [
+          Expanded(child: Caption(title, color: AppColors.ink900)),
+          if (i == null)
+            const Text('még nincs', style: TextStyle(color: AppColors.ink600))
+          else ...[
+            StatusPlate('${i['status']}'),
+            const SizedBox(width: 6),
+            Text(i['createdVia'] == 'ADMIN' ? 'Iroda' : 'Sofőr', style: const TextStyle(fontSize: 13)),
+          ],
+          SizedBox(width: 32, child: done ? const Icon(Icons.chevron_right, color: AppColors.signalBlue) : null),
         ]),
-    ]);
+      ),
+    );
   }
 }
 
