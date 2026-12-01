@@ -8,4 +8,8 @@ class AppConfig {
   /// `teszt` in the test build: it talks to the test system and shows a "TESZT" ribbon.
   static const appEnv = String.fromEnvironment('APP_ENV');
   static bool get isTeszt => appEnv == 'teszt';
+
+  /// Design preview build only (`preview.yml`, Flutter web): the session token may come from the
+  /// page URL (`?token=`), so screens can be checked against the test system. Never set in app builds.
+  static const preview = bool.fromEnvironment('PREVIEW');
 }

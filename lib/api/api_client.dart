@@ -35,7 +35,9 @@ class ApiClient {
   static const requestTimeout = Duration(seconds: 30);
 
   Uri uri(String path, [Map<String, String?> query = const {}]) {
-    final base = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    // A relative base ("/backend") is the web preview's own origin.
+    final absolute = baseUrl.startsWith('/') ? '${Uri.base.origin}$baseUrl' : baseUrl;
+    final base = absolute.endsWith('/') ? absolute.substring(0, absolute.length - 1) : absolute;
     final clean = path.startsWith('/') ? path : '/$path';
     final params = {for (final e in query.entries) if (e.value != null && e.value!.isNotEmpty) e.key: e.value!};
     return Uri.parse('$base$clean').replace(queryParameters: params.isEmpty ? null : params);

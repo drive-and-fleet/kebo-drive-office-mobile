@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/api_client.dart';
+import '../config/app_config.dart';
 
 /// An organisation the user may sign in to (when there are several).
 class OrgChoice {
@@ -36,6 +37,12 @@ class Session extends ChangeNotifier {
   /// On start: a stored, still valid token signs the user in without the password.
   Future<void> restore() async {
     String? stored;
+    if (AppConfig.preview && Uri.base.queryParameters['token'] != null) {
+      api.token = Uri.base.queryParameters['token'];
+      await _loadProfile(api.token!);
+      notifyListeners();
+      return;
+    }
     try {
       stored = await _storage.read(key: _tokenKey);
     } catch (_) {

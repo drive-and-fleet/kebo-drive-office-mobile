@@ -1,0 +1,29 @@
+# Dizájn-előnézet: Flutter web build (nem kiadás), hogy a képernyők a teszt rendszer adataival,
+# böngészőben is ellenőrizhetők legyenek. Csak a PREVIEW buildben olvas tokent az URL-ből.
+name: Előnézet
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: preview
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --dart-define=PREVIEW=true --dart-define=ADMIN_API_BASE_URL=/backend --dart-define=APP_ENV=teszt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-preview
+          path: build/web
+          retention-days: 3
