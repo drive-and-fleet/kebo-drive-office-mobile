@@ -1,0 +1,4 @@
+{
+  "ADMIN_API_BASE_URL": "https://app-test.flottafuvar.hu/backend",
+  "APP_ENV": "teszt"
+}

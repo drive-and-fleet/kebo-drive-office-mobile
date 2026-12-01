@@ -1,0 +1,84 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+/// An API error with a sentence the office can read (the server already sends Hungarian ones).
+class ApiException implements Exception {
+  const ApiException(this.statusCode, this.message, {this.body});
+  final int statusCode;
+  final String message;
+  final dynamic body;
+
+  bool get isOffline => statusCode == 0;
+  bool get isUnauthorized => statusCode == 401;
+
+  @override
+  String toString() => message;
+}
+
+/// JSON over HTTPS to the fleet-admin-api, with the signed-in user's token.
+/// The office app works online only: no local database, a clear error when there is no network.
+class ApiClient {
+  ApiClient(this.baseUrl, {http.Client? client}) : _client = client ?? http.Client();
+
+  final String baseUrl;
+  final http.Client _client;
+
+  /// The current access token; null before sign-in.
+  String? token;
+
+  /// Called on a 401 (the token expired or was revoked): the app goes back to the sign-in screen.
+  void Function()? onUnauthorized;
+
+  static const requestTimeout = Duration(seconds: 30);
+
+  Uri uri(String path, [Map<String, String?> query = const {}]) {
+    final base = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final clean = path.startsWith('/') ? path : '/$path';
+    final params = {for (final e in query.entries) if (e.value != null && e.value!.isNotEmpty) e.key: e.value!};
+    return Uri.parse('$base$clean').replace(queryParameters: params.isEmpty ? null : params);
+  }
+
+  Future<dynamic> get(String path, {Map<String, String?> query = const {}}) => _send('GET', uri(path, query));
+  Future<dynamic> post(String path, {Object? body}) => _send('POST', uri(path), body: body ?? const {});
+  Future<dynamic> put(String path, {Object? body}) => _send('PUT', uri(path), body: body ?? const {});
+  Future<dynamic> delete(String path) => _send('DELETE', uri(path));
+
+  Future<dynamic> _send(String method, Uri target, {Object? body}) async {
+    try {
+      final request = http.Request(method, target);
+      request.headers['Accept'] = 'application/json';
+      final bearer = token;
+      if (bearer != null && bearer.isNotEmpty) request.headers['Authorization'] = 'Bearer $bearer';
+      if (body != null) {
+        request.headers['Content-Type'] = 'application/json; charset=utf-8';
+        request.body = jsonEncode(body);
+      }
+      final streamed = await _client.send(request).timeout(requestTimeout);
+      final response = await http.Response.fromStream(streamed).timeout(requestTimeout);
+      dynamic decoded;
+      if (response.body.isNotEmpty) {
+        try {
+          decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        } catch (_) {
+          decoded = response.body;
+        }
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final raw = decoded is Map ? decoded['message'] : null;
+        final message = raw is List ? raw.join(', ') : (raw?.toString() ?? 'Hiba történt (HTTP ${response.statusCode}).');
+        if (response.statusCode == 401 && bearer != null) onUnauthorized?.call();
+        throw ApiException(response.statusCode, message, body: decoded);
+      }
+      return decoded;
+    } on TimeoutException {
+      throw const ApiException(0, 'A szerver nem válaszolt időben. Ellenőrizd az internetkapcsolatot.');
+    } on SocketException {
+      throw const ApiException(0, 'Nincs kapcsolat a szerverrel. Ellenőrizd az internetkapcsolatot.');
+    } on http.ClientException {
+      throw const ApiException(0, 'Nincs kapcsolat a szerverrel. Ellenőrizd az internetkapcsolatot.');
+    }
+  }
+}
