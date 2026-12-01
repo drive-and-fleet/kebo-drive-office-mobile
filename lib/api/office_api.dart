@@ -34,6 +34,14 @@ class OfficeApi {
       _list(await api.get('/api/v1/directory/partners')).where((p) => p['type'] == 'FLEET_COMPANY' && p['status'] == 'ACTIVE').toList()
         ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
   Future<List<Json>> stopTypes() async => _list(await api.get('/api/v1/configuration/stop-types'));
+  /// What each stop type does (first / middle / last allowed, the driver waits).
+  Future<List<Json>> stopBehaviors() async => _list(await api.get('/api/v1/configuration/stop-behaviors'));
+  /// The cars the service has carried (for recognising a plate).
+  Future<List<Json>> serviceVehicles() async => _list(await api.get('/api/v1/service-vehicles'));
+  /// People met before (contacts of earlier orders and the address book).
+  Future<List<Json>> people(String q) async => _list(await api.get('/api/v1/known/people', query: {'q': q}));
+  /// The contacts met earlier at one address.
+  Future<List<Json>> placeContacts(String address) async => _list(await api.get('/api/v1/known/place-contacts', query: {'address': address}));
   /// A car the service has carried before: its make, model and user fill the form.
   Future<Json?> vehicle(String plate) async {
     final v = await api.get('/api/v1/service-vehicles/lookup', query: {'plate': plate});
@@ -62,8 +70,8 @@ class OfficeApi {
   }
 
   // ── incoming ──
-  Future<List<Json>> quoteRequests() async => _list(await api.get('/api/v1/quote-requests'));
-  Future<void> quoteSeen(String id) => api.put('/api/v1/quote-requests/$id/seen');
-  Future<List<Json>> inboundEmails() async => _list(await api.get('/api/v1/inbound-emails'));
-  Future<Json> inboundEmail(String id) async => Map<String, dynamic>.from(await api.get('/api/v1/inbound-emails/$id') as Map);
+  Future<int> unseenQuoteRequests() async {
+    final r = await api.get('/api/v1/quote-requests/unseen-count');
+    return r is Map ? ((r['count'] as num?)?.toInt() ?? 0) : 0;
+  }
 }
