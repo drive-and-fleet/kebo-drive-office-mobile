@@ -32,8 +32,10 @@ class TodayScreenState extends State<TodayScreen> {
   }
 
   void reload() {
-    final day = isoDay(_day);
-    setState(() => _trips = widget.api.calendar(day, day).then(_onDay));
+    // From local midnight to the next one, as instants (the server wants `to` after `from`).
+    final from = _day.toUtc().toIso8601String();
+    final to = _day.add(const Duration(days: 1)).toUtc().toIso8601String();
+    setState(() => _trips = widget.api.calendar(from, to).then(_onDay));
   }
 
   /// The calendar returns trips touching the day; keep the ones planned to start on it.
