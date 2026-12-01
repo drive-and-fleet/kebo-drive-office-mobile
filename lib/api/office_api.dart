@@ -46,6 +46,10 @@ class OfficeApi {
     final v = await api.get('/api/v1/email/settings/$serviceId');
     return v is Map ? Map<String, dynamic>.from(v) : null;
   }
+  /// The saved order types (Beállítások → Megrendeléstípusok): stop types in order, maybe back to the start.
+  Future<List<Json>> routeTemplates() async =>
+      _list(await api.get('/api/v1/configuration/route-templates')).where((t) => (t['status'] ?? 'ACTIVE') == 'ACTIVE').toList()
+        ..sort((a, b) => ((a['sortOrder'] ?? 0) as num).compareTo((b['sortOrder'] ?? 0) as num));
   Future<List<Json>> stopTypes() async => _list(await api.get('/api/v1/configuration/stop-types'));
   /// What each stop type does (first / middle / last allowed, the driver waits).
   Future<List<Json>> stopBehaviors() async => _list(await api.get('/api/v1/configuration/stop-behaviors'));

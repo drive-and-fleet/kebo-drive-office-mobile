@@ -63,6 +63,31 @@ class StopRules {
   String? get waitId => firstId((r) => _flag(r, 'driverWaits') && _flag(r, 'allowMiddle'));
   String? get middleId => firstId((r) => _flag(r, 'allowMiddle'));
 
+  /// A middle stop where the car is left and taken on later (not waited for).
+  String? get laterId => firstId((r) => _flag(r, 'allowMiddle') && !_flag(r, 'allowLast') && !_flag(r, 'driverWaits'));
+
+  Json? _ruleFor(String? typeId, String? behavior) => ruleOf(typeId) ?? _behaviors['$behavior'];
+
+  /// The colour of a stop's number, as on the web: start blue, waiting amber, left for later
+  /// violet, end green; grey while the type is not chosen.
+  Color colorOf(String? typeId, int index, int count, {String? behavior}) {
+    final r = _ruleFor(typeId, behavior);
+    if (r == null) return AppColors.ink600;
+    if (_flag(r, 'driverWaits')) return AppColors.signalAmber;
+    if (index > 0 && index < count - 1) return AppColors.signalViolet;
+    if (index == 0 || (_flag(r, 'allowFirst') && !_flag(r, 'allowMiddle') && !_flag(r, 'allowLast'))) return AppColors.signalBlue;
+    return AppColors.signalGreen;
+  }
+
+  /// When the service has no saved order types: the usual shapes, from the active stop types.
+  List<Json> builtInTemplates() => [
+        if (pickupId != null && dropoffId != null) {'name': 'Egyszerű (A → B)', 'stopTypeIds': [pickupId, dropoffId], 'returnToStart': false},
+        if (pickupId != null && waitId != null && dropoffId != null)
+          {'name': 'Körfuvar (megvárja)', 'stopTypeIds': [pickupId, waitId, dropoffId], 'returnToStart': true},
+        if (pickupId != null && laterId != null && dropoffId != null)
+          {'name': 'Leadás, később vissza', 'stopTypeIds': [pickupId, laterId, dropoffId], 'returnToStart': true},
+      ];
+
   String nameOf(EditStop s) => '${typeById(s.typeId)?['name'] ?? s.typeName ?? '?'}';
 
   /// The problem with the route in words (as the web says it), or null.
@@ -238,8 +263,11 @@ String _iso(DateTime d) => d.toUtc().toIso8601String();
 /// place, contact, arrival estimate, pick-up-again time), "+ Megálló" and "Vissza ide".
 /// Edits [stops] in place; [locks] (by stop key) keep what a started trip already used.
 class RouteEditor extends StatefulWidget {
-  const RouteEditor({super.key, required this.api, required this.rules, required this.stops, this.locks = const {}, this.onChanged});
+  const RouteEditor({super.key, required this.api, required this.rules, required this.stops, this.locks = const {}, this.onChanged, this.templates});
   final OfficeApi api;
+  /// Saved order types (Beállítások → Megrendeléstípusok) offered above the stops, as on the web's
+  /// new order; null: none offered (route edit). Empty: the usual shapes from the stop types.
+  final List<Json>? templates;
   final StopRules rules;
   final List<EditStop> stops;
   final Map<String, StopLock> locks;
@@ -288,6 +316,55 @@ class _RouteEditorState extends State<RouteEditor> {
     final next = EditStop(typeId: rules.dropoffId);
     if (rules.driverWaits(_stops[i].typeId) || rules.leavesCar(_stops[i].typeId, i, _stops.length + 1)) next.copyPlaceFrom(_stops.first);
     _stops.add(next);
+  }
+
+  /// A saved order type picked: the stops get its types in order. What was typed for the first stops
+  /// stays (by position); when it goes back to the start, the last stop gets the pick-up's place.
+  void _applyTemplate(Json t) {
+    final ids = ((t['stopTypeIds'] as List?) ?? const []).map((e) => '$e').toList();
+    if (ids.length < 2 || ids.any((id) => _rules.typeById(id) == null)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ez a megrendeléstípus egy már nem létező megállótípusra hivatkozik. Javítsd a weben a Beállításokban.')));
+      return;
+    }
+    final back = t['returnToStart'] == true || t['returnToStart'] == 1;
+    final old = List<EditStop>.of(_stops);
+    _stops.clear();
+    for (var i = 0; i < ids.length; i++) {
+      final kept = i < old.length && !(back && i == ids.length - 1 && i > 0 && old[i].address.text.trim().isEmpty) ? old[i] : null;
+      final stop = kept ?? EditStop();
+      stop.typeId = ids[i];
+      if (kept == null && back && i == ids.length - 1) stop.copyPlaceFrom(_stops.first);
+      _stops.add(stop);
+    }
+    for (final s in old) {
+      if (!_stops.contains(s)) s.dispose();
+    }
+    _changed();
+    _estimate();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${t['name']}: a megállók elkészültek${back ? ', a visszaérkezés a felvétel címére szól (átírható)' : ''}.')));
+  }
+
+  Widget _templateChips() {
+    final list = widget.templates!.isEmpty ? _rules.builtInTemplates() : widget.templates!;
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Megrendeléstípus – egy koppintással kész az útvonal váza:', style: TextStyle(fontSize: 13, color: AppColors.ink600)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final t in list)
+            ActionChip(
+              avatar: Icon(t['returnToStart'] == true || t['returnToStart'] == 1 ? Icons.sync_alt : Icons.arrow_forward, size: 18, color: AppColors.signalBlue),
+              label: Text('${t['name']}'),
+              shape: const RoundedRectangleBorder(side: BorderSide(color: AppColors.ruleFirm)),
+              backgroundColor: AppColors.sheet000,
+              onPressed: () => _applyTemplate(t),
+            ),
+        ]),
+      ]),
+    );
   }
 
   void _remove(int i) {
@@ -351,10 +428,11 @@ class _RouteEditorState extends State<RouteEditor> {
   Widget build(BuildContext context) {
     final lastLocked = _lock(_stops.last) != null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.templates != null) _templateChips(),
       _summary(),
       for (var i = 0; i < _stops.length; i++) ...[
         if (i > 0) _legDivider(i),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: _stopCard(i)),
+        Padding(key: ObjectKey(_stops[i]), padding: const EdgeInsets.symmetric(horizontal: 12), child: _stopCard(i)),
       ],
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -417,7 +495,7 @@ class _RouteEditorState extends State<RouteEditor> {
             Container(
               width: 40,
               height: 48,
-              color: AppColors.panel900,
+              color: rules.colorOf(s.typeId, i, count),
               alignment: Alignment.center,
               child: Text('${i + 1}', style: const TextStyle(fontFamily: condensed, fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
             ),
