@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../api/office_api.dart';
 import '../format.dart';
 import '../labels.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'office_protocol_screen.dart';
 import 'protocol_screen.dart';
+import 'route_edit_screen.dart';
 
 /// "Fuvar részletei": the order, its cars, the route and its trips – with driver assignment.
 class OrderScreen extends StatefulWidget {
@@ -28,11 +33,103 @@ class _OrderScreenState extends State<OrderScreen> {
   }
 
   String? _status;
+  List<String> _transitions = const [];
 
-  void _reload() => setState(() => _order = widget.api.order(widget.orderId).then((o) {
-        if (mounted) setState(() => _status = '${(o['order'] as Map?)?['status']}');
-        return o;
-      }));
+  void _reload() {
+    setState(() => _order = widget.api.order(widget.orderId).then((o) {
+          if (mounted) setState(() => _status = '${(o['order'] as Map?)?['status']}');
+          return o;
+        }));
+    widget.api.transitions(widget.orderId).then((t) {
+      if (mounted) setState(() => _transitions = t);
+    }).catchError((_) {});
+  }
+
+  Future<void> _cancelOrder() async {
+    final reason = TextEditingController();
+    var notBillable = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Fuvar lemondása'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(labelText: 'Lemondás oka', hintText: 'pl. a flottakezelő telefonon lemondta')),
+              const SizedBox(height: 10),
+              const Text('A még el nem indult utak is lemondódnak. Amelyik a flottakezelőre beállított órán belül van, az számlázandó.',
+                  style: TextStyle(fontSize: 13, color: AppColors.ink600)),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: notBillable,
+                onChanged: (v) => setLocal(() => notBillable = v ?? false),
+                title: const Text('Egyik út se legyen számlázandó'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('MÉGSE')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.signalRed),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('LEMONDÁS'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await _run(() => widget.api.cancelOrder(widget.orderId, reason.text.trim(), notBillable), 'A fuvar lemondva.');
+  }
+
+  Future<void> _cancelLeg(Json leg) async {
+    final reason = TextEditingController();
+    var billing = 'AUTO';
+    const choices = {
+      'AUTO': 'A szabály szerint (késői lemondásnál számlázandó)',
+      'BILLABLE': 'Számlázandó marad',
+      'NOT_BILLABLE': 'Nem számlázandó',
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text('${leg['sequenceNo']}. út lemondása'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(labelText: 'Lemondás oka', hintText: 'pl. a flottakezelő telefonon lemondta')),
+              const SizedBox(height: 10),
+              const Caption('Számlázás'),
+              RadioGroup<String>(
+                groupValue: billing,
+                onChanged: (v) => setLocal(() => billing = v ?? 'AUTO'),
+                child: Column(children: [
+                  for (final e in choices.entries)
+                    RadioListTile<String>(contentPadding: EdgeInsets.zero, dense: true, value: e.key, title: Text(e.value)),
+                ]),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('MÉGSE')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.signalRed),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('LEMONDÁS'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await _run(() => widget.api.cancelLeg(widget.orderId, '${leg['legKey']}', reason.text.trim(), billing), 'A(z) ${leg['sequenceNo']}. út lemondva.');
+  }
+
+  Future<void> _push(Widget screen) async {
+    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => screen));
+    if (changed == true && mounted) _reload();
+  }
 
   Future<void> _accept() => _run(() => widget.api.accept(widget.orderId), 'A fuvarigény elfogadva. Jöhet a sofőr kiosztása.');
 
@@ -62,7 +159,19 @@ class _OrderScreenState extends State<OrderScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('FUVAR RÉSZLETEI'),
-        actions: [IconButton(tooltip: 'Frissítés', onPressed: _reload, icon: const Icon(Icons.refresh))],
+        actions: [
+          IconButton(tooltip: 'Frissítés', onPressed: _reload, icon: const Icon(Icons.refresh)),
+          if (_transitions.contains('CANCELLED'))
+            PopupMenuButton<String>(
+              tooltip: 'Továbbiak',
+              onSelected: (v) {
+                if (v == 'cancel') _cancelOrder();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'cancel', child: Text('Fuvar lemondása…', style: TextStyle(color: AppColors.signalRed))),
+              ],
+            ),
+        ],
       ),
       bottomNavigationBar: _status == 'REQUESTED'
           ? SafeArea(
@@ -96,12 +205,16 @@ class _OrderScreenState extends State<OrderScreen> {
               _Header(order: data['order'] as Json),
               for (final vehicle in ((data['vehicles'] as List?) ?? const []).cast<Json>())
                 _VehicleSection(
+                  api: widget.api,
                   vehicle: vehicle,
                   order: data['order'] as Json,
                   onAssign: (leg) => _assign(leg),
                   onUnassign: (leg) => _unassign(leg),
+                  onCancel: (leg) => _cancelLeg(leg),
+                  onEditRoute: () => _push(RouteEditScreen(api: widget.api, orderId: widget.orderId, vehicle: vehicle)),
                   onProtocol: (leg, type) => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => ProtocolScreen(api: widget.api, orderId: widget.orderId, legKey: '${leg['legKey']}', type: type))),
+                  onRecord: (leg, type) => _push(OfficeProtocolScreen(api: widget.api, orderId: widget.orderId, legKey: '${leg['legKey']}', type: type)),
                 ),
             ]),
           ),
@@ -201,12 +314,26 @@ class _Fact extends StatelessWidget {
 }
 
 class _VehicleSection extends StatelessWidget {
-  const _VehicleSection({required this.vehicle, required this.order, required this.onAssign, required this.onUnassign, required this.onProtocol});
+  const _VehicleSection({
+    required this.api,
+    required this.vehicle,
+    required this.order,
+    required this.onAssign,
+    required this.onUnassign,
+    required this.onCancel,
+    required this.onEditRoute,
+    required this.onProtocol,
+    required this.onRecord,
+  });
+  final OfficeApi api;
   final Json vehicle;
   final Json order;
   final void Function(Json leg) onAssign;
   final void Function(Json leg) onUnassign;
   final void Function(Json leg, String type) onProtocol;
+  final void Function(Json leg, String type) onRecord;
+  final void Function(Json leg) onCancel;
+  final VoidCallback onEditRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -218,6 +345,9 @@ class _VehicleSection extends StatelessWidget {
     final user = [vehicle['userName'], vehicle['userPhone'], vehicle['userEmail']].where((p) => p != null && '$p'.isNotEmpty).join(' · ');
     Json? stopOf(String? key) => _first(stops.where((s) => s['stopKey'] == key));
     final orderOpen = ['ACCEPTED', 'IN_PROGRESS'].contains(order['status']);
+    final routeEditable = ['REQUESTED', 'ACCEPTED', 'IN_PROGRESS'].contains(order['status']);
+    // As on the web: a closed order or a cancelled trip takes no new protocol.
+    final protocolsOpen = ['ACCEPTED', 'IN_PROGRESS', 'READY_FOR_SERVICE_REVIEW'].contains(order['status']);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 12),
@@ -240,6 +370,16 @@ class _VehicleSection extends StatelessWidget {
           ]),
         ),
       const SectionHead('Útvonal'),
+      if (routeEditable)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+            onPressed: onEditRoute,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('ÚTVONAL SZERKESZTÉSE'),
+          ),
+        ),
       for (var i = 0; i < stops.length; i++) ...[
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: _StopCard(stop: stops[i], index: i)),
         if (i < stops.length - 1)
@@ -254,9 +394,14 @@ class _VehicleSection extends StatelessWidget {
             from: stopOf(leg['fromStopKey']?.toString()),
             to: stopOf(leg['toStopKey']?.toString()),
             canAssign: orderOpen && ['PLANNED', 'ASSIGNED'].contains(leg['status']),
+            canCancel: routeEditable && ['PLANNED', 'ASSIGNED'].contains(leg['status']),
+            canRecord: protocolsOpen && leg['status'] != 'CANCELLED' && '${leg['driverName'] ?? ''}'.trim().isNotEmpty,
+            tracking: leg['status'] == 'IN_PROGRESS' ? _Tracking(api: api, orderId: '${order['id']}', legKey: '${leg['legKey']}') : null,
             onAssign: () => onAssign(leg),
             onUnassign: () => onUnassign(leg),
+            onCancel: () => onCancel(leg),
             onProtocol: (type) => onProtocol(leg, type),
+            onRecord: (type) => onRecord(leg, type),
           ),
         ),
     ]);
@@ -358,17 +503,27 @@ class _LegCard extends StatelessWidget {
     required this.from,
     required this.to,
     required this.canAssign,
+    required this.canCancel,
+    required this.canRecord,
+    required this.tracking,
     required this.onAssign,
     required this.onUnassign,
+    required this.onCancel,
     required this.onProtocol,
+    required this.onRecord,
   });
   final Json leg;
   final Json? from;
   final Json? to;
   final bool canAssign;
+  final bool canCancel;
+  final bool canRecord;
+  final Widget? tracking;
   final VoidCallback onAssign;
   final VoidCallback onUnassign;
+  final VoidCallback onCancel;
   final void Function(String type) onProtocol;
+  final void Function(String type) onRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -425,10 +580,11 @@ class _LegCard extends StatelessWidget {
             ],
           ),
         ),
+        ?tracking,
         const Divider(),
-        _ProtocolRow(title: 'Átvételi jegyzőkönyv', inspection: pickup, onOpen: () => onProtocol('PICKUP')),
+        _ProtocolRow(title: 'Átvételi jegyzőkönyv', inspection: pickup, onOpen: () => onProtocol('PICKUP'), onRecord: canRecord ? () => onRecord('PICKUP') : null),
         const Divider(),
-        _ProtocolRow(title: 'Leadási jegyzőkönyv', inspection: dropoff, onOpen: () => onProtocol('DROPOFF')),
+        _ProtocolRow(title: 'Leadási jegyzőkönyv', inspection: dropoff, onOpen: () => onProtocol('DROPOFF'), onRecord: canRecord ? () => onRecord('DROPOFF') : null),
         if (leg['status'] == 'CANCELLED' && '${leg['cancellationReason'] ?? ''}'.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -436,7 +592,7 @@ class _LegCard extends StatelessWidget {
           ),
         if (canAssign)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
             child: Row(children: [
               Expanded(
                 child: FilledButton.icon(
@@ -451,6 +607,20 @@ class _LegCard extends StatelessWidget {
               ],
             ]),
           ),
+        if (canCancel)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 12, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: AppColors.signalRed),
+                onPressed: onCancel,
+                icon: const Icon(Icons.block, size: 18),
+                label: const Text('ÚT LEMONDÁSA…'),
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
       ]),
     );
   }
@@ -498,15 +668,20 @@ class _Td extends StatelessWidget {
 }
 
 class _ProtocolRow extends StatelessWidget {
-  const _ProtocolRow({required this.title, required this.inspection, required this.onOpen});
+  const _ProtocolRow({required this.title, required this.inspection, required this.onOpen, this.onRecord});
   final String title;
   final Map? inspection;
   final VoidCallback onOpen;
+
+  /// The office may record it now (no closed protocol of this kind yet).
+  final VoidCallback? onRecord;
 
   @override
   Widget build(BuildContext context) {
     final i = inspection;
     final done = i != null && i['status'] == 'COMPLETED';
+    final record = done ? null : onRecord;
+    final officeDraft = i != null && i['status'] == 'DRAFT' && i['createdVia'] == 'ADMIN';
     return InkWell(
       onTap: done ? onOpen : null,
       child: Padding(
@@ -520,7 +695,17 @@ class _ProtocolRow extends StatelessWidget {
             const SizedBox(width: 6),
             Text(i['createdVia'] == 'ADMIN' ? 'Iroda' : 'Sofőr', style: const TextStyle(fontSize: 13)),
           ],
-          SizedBox(width: 32, child: done ? const Icon(Icons.chevron_right, color: AppColors.signalBlue) : null),
+          if (record != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                onPressed: record,
+                child: Text(officeDraft ? 'FOLYTATÁS' : 'RÖGZÍTÉS'),
+              ),
+            )
+          else
+            SizedBox(width: 32, child: done ? const Icon(Icons.chevron_right, color: AppColors.signalBlue) : null),
         ]),
       ),
     );
@@ -592,6 +777,109 @@ class _DriverPickerState extends State<_DriverPicker> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// "Helyzet" of a trip under way: the car's last position, the expected arrival and the share link
+/// (as on the web). Polls every 30 s while the order is open.
+class _Tracking extends StatefulWidget {
+  const _Tracking({required this.api, required this.orderId, required this.legKey});
+  final OfficeApi api;
+  final String orderId;
+  final String legKey;
+
+  @override
+  State<_Tracking> createState() => _TrackingState();
+}
+
+class _TrackingState extends State<_Tracking> {
+  Json? _view;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final v = await widget.api.tracking(widget.orderId, widget.legKey);
+      if (mounted) setState(() => _view = v);
+    } catch (_) {/* nothing shown; the order itself reports errors */}
+  }
+
+  static String _ago(dynamic iso) {
+    final d = parseTime(iso);
+    if (d == null) return '—';
+    final minutes = DateTime.now().difference(d).inMinutes;
+    return minutes < 1 ? 'most' : minutes < 60 ? '$minutes perce' : '${fmtTime(d)}-kor';
+  }
+
+  static String _minutes(num seconds) {
+    final m = (seconds / 60).round();
+    return m < 60 ? '$m perc' : '${m ~/ 60} óra ${m % 60} perc';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _view;
+    if (v == null) return const SizedBox.shrink();
+    final last = v['last'] as Map?;
+    final eta = v['eta'] as Map?;
+    final active = v['active'] == true;
+    final link = v['link']?.toString();
+    if (last == null && !active) {
+      if (v['sharingEnabled'] == false) {
+        return const Padding(
+          padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Text('A helyzetmegosztás ki van kapcsolva (webes Beállítások → Fuvarszervezés).', style: TextStyle(fontSize: 13, color: AppColors.ink600)),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.all(10),
+      color: AppColors.tintGreen,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Caption('Helyzet', color: AppColors.signalGreen),
+        const SizedBox(height: 4),
+        if (last == null)
+          const Text('Még nem érkezett helyzetadat a sofőr telefonjáról.')
+        else
+          Text('${active ? 'Frissítve' : 'Utolsó pont'}: ${_ago(last['recordedAt'])}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        if (active && eta != null)
+          Text('Várható érkezés: kb. ${fmtTime(parseTime(eta['arriveAt'])!)} (${_minutes(eta['seconds'] as num)})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: tabular))
+        else if (active && v['etaUnavailable'] != null)
+          Text('Érkezés nem becsülhető – ${v['etaUnavailable']}', style: const TextStyle(color: AppColors.signalAmber)),
+        Wrap(spacing: 4, children: [
+          if (last != null)
+            TextButton.icon(
+              onPressed: () => openUri(context, mapsUri(lat: '${last['latitude']}', lng: '${last['longitude']}')),
+              icon: const Icon(Icons.map_outlined, size: 20),
+              label: const Text('Térképen'),
+            ),
+          if (active && link != null)
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: link));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A követő link a vágólapon.')));
+              },
+              icon: const Icon(Icons.link, size: 20),
+              label: const Text('Követő link'),
+            ),
+        ]),
+      ]),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 /// An API error with a sentence the office can read (the server already sends Hungarian ones).
 class ApiException implements Exception {
@@ -48,18 +49,32 @@ class ApiClient {
   Future<dynamic> put(String path, {Object? body}) => _send('PUT', uri(path), body: body ?? const {});
   Future<dynamic> delete(String path) => _send('DELETE', uri(path));
 
-  Future<dynamic> _send(String method, Uri target, {Object? body}) async {
+  /// One file as multipart/form-data (a photo), with plain text fields beside it.
+  Future<dynamic> postFile(String path, {required String field, required List<int> bytes, required String filename, Map<String, String> fields = const {}}) {
+    final request = http.MultipartRequest('POST', uri(path));
+    request.fields.addAll(fields);
+    request.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename, contentType: MediaType('image', 'jpeg')));
+    return _send('POST', request.url, prepared: request, timeout: const Duration(seconds: 120));
+  }
+
+  Future<dynamic> _send(String method, Uri target, {Object? body, http.BaseRequest? prepared, Duration timeout = requestTimeout}) async {
     try {
-      final request = http.Request(method, target);
+      final http.BaseRequest request;
+      if (prepared != null) {
+        request = prepared;
+      } else {
+        final plain = http.Request(method, target);
+        if (body != null) {
+          plain.headers['Content-Type'] = 'application/json; charset=utf-8';
+          plain.body = jsonEncode(body);
+        }
+        request = plain;
+      }
       request.headers['Accept'] = 'application/json';
       final bearer = token;
       if (bearer != null && bearer.isNotEmpty) request.headers['Authorization'] = 'Bearer $bearer';
-      if (body != null) {
-        request.headers['Content-Type'] = 'application/json; charset=utf-8';
-        request.body = jsonEncode(body);
-      }
-      final streamed = await _client.send(request).timeout(requestTimeout);
-      final response = await http.Response.fromStream(streamed).timeout(requestTimeout);
+      final streamed = await _client.send(request).timeout(timeout);
+      final response = await http.Response.fromStream(streamed).timeout(timeout);
       dynamic decoded;
       if (response.body.isNotEmpty) {
         try {
