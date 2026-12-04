@@ -79,8 +79,12 @@ class _LoginScreenState extends State<LoginScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('FLOTTAFUVAR',
-                    style: TextStyle(fontFamily: condensed, fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: 2, color: AppColors.panelInk)),
+                // A FlottaFuvar logó (autó + felirat), a sötét panelen a fehér változat.
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Image.asset('assets/brand/flottafuvar-logo-white.png', height: 36, semanticLabel: 'FlottaFuvar'),
+                ),
+                const SizedBox(height: 8),
                 Row(children: [
                   const Text('Iroda – a sofőrszolgálat mobilon', style: TextStyle(fontSize: 15, color: AppColors.panelDim)),
                   if (AppConfig.isTeszt) ...[const SizedBox(width: 8), const TestTag()],
