@@ -79,10 +79,10 @@ class _LoginScreenState extends State<LoginScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                // A FlottaFuvar logó (autó + felirat), a sötét panelen a fehér változat.
+                // Az FF Iroda logó (FlottaFuvar jel + felirat), a sötét panelen a fehér változat.
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Image.asset('assets/brand/flottafuvar-logo-white.png', height: 36, semanticLabel: 'FlottaFuvar'),
+                  child: Image.asset('assets/brand/ff-iroda-logo-white.png', height: 34, semanticLabel: 'FF Iroda'),
                 ),
                 const SizedBox(height: 8),
                 Row(children: [
