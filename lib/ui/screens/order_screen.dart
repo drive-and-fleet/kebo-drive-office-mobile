@@ -51,10 +51,12 @@ class _OrderScreenState extends State<OrderScreen> {
   void _reload() {
     _gen++;
     setState(() => _order = widget.api.order(widget.orderId).then((o) {
-          if (mounted) setState(() {
-            _status = '${(o['order'] as Map?)?['status']}';
-            _data = o;
-          });
+          if (mounted) {
+            setState(() {
+              _status = '${(o['order'] as Map?)?['status']}';
+              _data = o;
+            });
+          }
           return o;
         }));
     widget.api.transitions(widget.orderId).then((t) {
@@ -1029,7 +1031,7 @@ class _DocumentsState extends State<_Documents> {
           TextField(
             controller: to,
             keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(labelText: 'Címzett', hintText: hint, hintMaxLines: 2, floatingLabelBehavior: FloatingLabelBehavior.always),
+            decoration: InputDecoration(labelText: 'Címzett', hintText: 'e-mail cím', helperText: hint, helperMaxLines: 3, floatingLabelBehavior: FloatingLabelBehavior.always),
           ),
         ]),
         actions: [
