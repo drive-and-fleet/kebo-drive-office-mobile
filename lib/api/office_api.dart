@@ -90,11 +90,26 @@ class OfficeApi {
   Future<List<String>> transitions(String id) async => _list(await api.get('/api/v1/orders/$id/transitions')).map((t) => '${t['toStatus']}').toList();
   /// A new version of one car's route (the server keeps the locked stops of started trips).
   Future<void> replaceRoute(String orderId, String orderVehicleId, Json body) => api.put('/api/v1/orders/$orderId/vehicles/$orderVehicleId/route', body: body);
-  /// billing: AUTO (billable only when late), BILLABLE, NOT_BILLABLE.
-  Future<void> cancelLeg(String orderId, String legKey, String reason, String billing) =>
-      api.post('/api/v1/orders/$orderId/legs/$legKey/cancel', body: {'reason': ?(reason.isEmpty ? null : reason), 'billing': billing});
-  Future<void> cancelOrder(String id, String reason, bool notBillable) =>
-      api.post('/api/v1/orders/$id/cancel', body: {'reason': ?(reason.isEmpty ? null : reason), 'notBillable': notBillable});
+  /// Cancels the order: one decision per open trip (`legKey`, `outcome` CANCELLED|FAILED, `billable` for a cancelled one).
+  Future<void> cancelOrder(String id, String reason, List<Json> decisions) =>
+      api.post('/api/v1/orders/$id/cancel', body: {'reason': ?(reason.isEmpty ? null : reason), 'decisions': decisions});
+  /// "Meghiúsult…" / "Lemondás…" on one trip; the car's other open trips are decided too.
+  Future<void> closeLegs(String orderId, String legKey, String reason, List<Json> decisions) =>
+      api.post('/api/v1/orders/$orderId/legs/$legKey/close', body: {'reason': ?(reason.isEmpty ? null : reason), 'decisions': decisions});
+  /// "Készre jelentés" (service-review) and "Teljesítés lezárása" (complete).
+  Future<void> statusAction(String id, String endpoint) => api.post('/api/v1/orders/$id/$endpoint');
+  /// The car's data after recording (plate, user, e-mails, note); returns how many fields changed.
+  Future<int> updateVehicle(String orderId, String orderVehicleId, Json body) async {
+    final r = await api.put('/api/v1/orders/$orderId/vehicles/$orderVehicleId', body: body);
+    return r is Map ? ((r['changed'] as num?)?.toInt() ?? 0) : 0;
+  }
+
+  /// A generated document again by e-mail: to the given address, or (empty) to its usual recipients.
+  Future<List<String>> sendDocument(String orderId, String documentId, String? to) async {
+    final r = await api.post('/api/v1/email/orders/$orderId/documents/$documentId/send', body: {'to': ?to});
+    return r is Map ? ((r['to'] as List?) ?? const []).map((e) => '$e').toList() : const [];
+  }
+
   /// Where the trip's car is (polled while the order is open).
   Future<Json> tracking(String orderId, String legKey) async => Map<String, dynamic>.from(await api.get('/api/v1/orders/$orderId/legs/$legKey/tracking') as Map);
 

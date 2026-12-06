@@ -39,6 +39,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   List<EditStop> _stops = [];
   bool _sendConfirmation = false;
   bool _saving = false;
+  /// Bumped by a reset, so every field (drop-downs and the route editor too) starts fresh.
+  int _gen = 0;
 
   Future<(List<Json>, StopRules)> _loadSetup() async {
     final r = await Future.wait([
@@ -168,15 +170,55 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     }
   }
 
+  /// "Újrakezdés": the whole form back to empty (asks first when something is filled in).
+  Future<void> _startOver() async {
+    final filled = _fleetId != null ||
+        [_plate, _make, _model, _userName, _userPhone, _notes].any((c) => c.text.trim().isNotEmpty) ||
+        _stops.length > 2 ||
+        _stops.any((s) => s.address.text.trim().isNotEmpty || s.company.text.trim().isNotEmpty || s.at != null);
+    if (filled) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Újrakezdés'),
+          content: const Text('Minden beírt adat törlődik: flottakezelő, autó, útvonal, megjegyzés. Újrakezded?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('MÉGSE')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.signalRed),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('TÖRLÉS'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+    _reset();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Az űrlap kiürítve.')));
+  }
+
   void _reset() {
     final rules = _rules!;
     setState(() {
+      _gen++;
+      _fleetId = null;
+      if (widget.platformAdmin && _services.length != 1) {
+        _serviceId = null;
+        widget.api.serviceOrgId = null;
+        _vehicles = const [];
+      }
       for (final c in [_plate, _make, _model, _userName, _userPhone, _notes]) {
         c.clear();
       }
-      for (final s in _stops) {
-        s.dispose();
-      }
+      // The old fields are still on screen in this frame: dispose their controllers after it.
+      final old = _stops;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final s in old) {
+          s.dispose();
+        }
+      });
       _stops = [EditStop(typeId: rules.pickupId), EditStop(typeId: rules.dropoffId)];
     });
     _loadConfirmationDefault();
@@ -191,7 +233,20 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       onRetry: () => setState(() => _setup = _loadSetup()),
       builder: (context, setup) {
         final (fleets, rules) = setup;
-        return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        return ListView(key: ValueKey(_gen), padding: const EdgeInsets.only(bottom: 24), children: [
+              Container(
+                color: AppColors.sheet000,
+                padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                child: Row(children: [
+                  const Expanded(child: Text('Új fuvar rögzítése', style: TextStyle(fontWeight: FontWeight.w600))),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: AppColors.signalRed),
+                    onPressed: _saving ? null : _startOver,
+                    icon: const Icon(Icons.restart_alt, size: 20),
+                    label: const Text('ÚJRAKEZDÉS'),
+                  ),
+                ]),
+              ),
               const SectionHead('Megrendelő és autó'),
               _Block(children: [
                 if (widget.platformAdmin)
@@ -264,6 +319,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   onPressed: _saving ? null : _save,
                   icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check),
                   label: const Text('FUVAR RÖGZÍTÉSE'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), foregroundColor: AppColors.signalRed),
+                  onPressed: _saving ? null : _startOver,
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('ÚJRAKEZDÉS – ŰRLAP TÖRLÉSE'),
                 ),
               ),
             ]);
