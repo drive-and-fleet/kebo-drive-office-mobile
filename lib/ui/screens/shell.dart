@@ -35,8 +35,67 @@ class _ShellState extends State<Shell> {
   }
 
   int _inbox = 0;
-  final _overview = GlobalKey<OverviewScreenState>();
-  final _requests = GlobalKey<RequestsScreenState>();
+  var _overview = GlobalKey<OverviewScreenState>();
+  var _requests = GlobalKey<RequestsScreenState>();
+  /// Bumped when the platform admin picks another service: the tabs load again in that scope.
+  int _gen = 0;
+
+  /// Platform admin: whose office to see. "Minden" = the platform admin's own, full view;
+  /// a service = exactly what that service's admin sees.
+  Future<void> _pickService() async {
+    final session = widget.session;
+    List<Json> services;
+    try {
+      services = await _api.allServices();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<Json>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          child: ListView(shrinkWrap: true, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Melyik sofőrszolgálat szerepében dolgozol?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            ),
+            ListTile(
+              leading: Icon(session.actAsId == null ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: const Text('Minden sofőrszolgálat'),
+              subtitle: const Text('Rendszeradmin nézet: minden fuvar látszik'),
+              onTap: () => Navigator.pop(ctx, <String, dynamic>{}),
+            ),
+            const Divider(height: 1),
+            for (final s in services)
+              ListTile(
+                leading: Icon(session.actAsId == '${s['id']}' ? Icons.radio_button_checked : Icons.radio_button_off),
+                title: Text('${s['name']}'),
+                subtitle: const Text('Pontosan azt látod, amit a szolgálat adminja'),
+                onTap: () => Navigator.pop(ctx, s),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final id = picked['id'] == null ? null : '${picked['id']}';
+    if (id == session.actAsId) return;
+    await session.setActAs(id, picked['name'] as String?);
+    _api.serviceOrgId = null;
+    if (!mounted) return;
+    setState(() {
+      _gen++;
+      _inbox = 0;
+      _overview = GlobalKey<OverviewScreenState>();
+      _requests = GlobalKey<RequestsScreenState>();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +104,16 @@ class _ShellState extends State<Shell> {
       appBar: AppBar(
         toolbarHeight: 60,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text((session.organizationName ?? 'FlottaFuvar').toUpperCase(), overflow: TextOverflow.ellipsis),
+          if (session.isPlatformAdmin)
+            InkWell(
+              onTap: _pickService,
+              child: Row(children: [
+                Flexible(child: Text((session.actAsName ?? 'Minden sofőrszolgálat').toUpperCase(), overflow: TextOverflow.ellipsis)),
+                const Icon(Icons.arrow_drop_down, color: Colors.white),
+              ]),
+            )
+          else
+            Text((session.organizationName ?? 'FlottaFuvar').toUpperCase(), overflow: TextOverflow.ellipsis),
           Row(children: [
             const Text('FlottaFuvar · Iroda', style: TextStyle(fontFamily: sans, fontSize: 12, letterSpacing: 0.2, fontWeight: FontWeight.w400, color: AppColors.panelDim)),
             if (AppConfig.isTeszt) ...[const SizedBox(width: 8), const TestTag()],
@@ -67,9 +135,13 @@ class _ShellState extends State<Shell> {
           ),
         ],
       ),
-      body: IndexedStack(index: _tab, children: [
+      body: IndexedStack(key: ValueKey(_gen), index: _tab, children: [
         OverviewScreen(key: _overview, api: _api),
-        NewOrderScreen(api: _api, platformAdmin: widget.session.isPlatformAdmin, ownOrgId: widget.session.organizationId),
+        // Working as a service, the new-order form is that service's own (no service choice).
+        NewOrderScreen(
+            api: _api,
+            platformAdmin: widget.session.isPlatformAdmin && widget.session.actAsId == null,
+            ownOrgId: widget.session.actAsId ?? widget.session.organizationId),
         RequestsScreen(key: _requests, api: _api, onCount: (n) {
           if (mounted && n != _inbox) setState(() => _inbox = n);
         }),

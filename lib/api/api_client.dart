@@ -30,6 +30,10 @@ class ApiClient {
   /// The current access token; null before sign-in.
   String? token;
 
+  /// A platform admin working as one driver service (the service picker): the server then
+  /// answers exactly as to that service's admin. Null: their own, all-seeing view.
+  String? actAsService;
+
   /// Called on a 401 (the token expired or was revoked): the app goes back to the sign-in screen.
   void Function()? onUnauthorized;
 
@@ -44,7 +48,9 @@ class ApiClient {
     return Uri.parse('$base$clean').replace(queryParameters: params.isEmpty ? null : params);
   }
 
-  Future<dynamic> get(String path, {Map<String, String?> query = const {}}) => _send('GET', uri(path, query));
+  /// [asSelf]: without the service picker's scope (the platform admin's own, full view).
+  Future<dynamic> get(String path, {Map<String, String?> query = const {}, bool asSelf = false}) =>
+      _send('GET', uri(path, query), asSelf: asSelf);
   Future<dynamic> post(String path, {Object? body}) => _send('POST', uri(path), body: body ?? const {});
   Future<dynamic> put(String path, {Object? body}) => _send('PUT', uri(path), body: body ?? const {});
   Future<dynamic> delete(String path) => _send('DELETE', uri(path));
@@ -57,7 +63,7 @@ class ApiClient {
     return _send('POST', request.url, prepared: request, timeout: const Duration(seconds: 120));
   }
 
-  Future<dynamic> _send(String method, Uri target, {Object? body, http.BaseRequest? prepared, Duration timeout = requestTimeout}) async {
+  Future<dynamic> _send(String method, Uri target, {Object? body, http.BaseRequest? prepared, Duration timeout = requestTimeout, bool asSelf = false}) async {
     try {
       final http.BaseRequest request;
       if (prepared != null) {
@@ -73,6 +79,8 @@ class ApiClient {
       request.headers['Accept'] = 'application/json';
       final bearer = token;
       if (bearer != null && bearer.isNotEmpty) request.headers['Authorization'] = 'Bearer $bearer';
+      final actAs = actAsService;
+      if (!asSelf && actAs != null && actAs.isNotEmpty) request.headers['X-Act-As-Service'] = actAs;
       final streamed = await _client.send(request).timeout(timeout);
       final response = await http.Response.fromStream(streamed).timeout(timeout);
       dynamic decoded;

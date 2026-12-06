@@ -22,6 +22,7 @@ class Session extends ChangeNotifier {
   final ApiClient api;
   final FlutterSecureStorage _storage;
   static const _tokenKey = 'ff_iroda_token';
+  static const _actAsKey = 'ff_iroda_act_as';
 
   /// Only the driver service's office and the platform admin use this app.
   static const officeRoles = {'SERVICE_ADMIN', 'PLATFORM_ADMIN'};
@@ -35,12 +36,45 @@ class Session extends ChangeNotifier {
   bool get isSignedIn => api.token != null;
   bool get isPlatformAdmin => roles.contains('PLATFORM_ADMIN');
 
+  /// The driver service a platform admin works as (id and name); null = all services.
+  String? actAsId;
+  String? actAsName;
+
+  /// Platform admin only: work as [id]'s admin (same orders, drivers, requests), or null for all.
+  Future<void> setActAs(String? id, String? name) async {
+    actAsId = id;
+    actAsName = id == null ? null : name;
+    api.actAsService = id;
+    try {
+      if (id == null) {
+        await _storage.delete(key: _actAsKey);
+      } else {
+        await _storage.write(key: _actAsKey, value: jsonEncode({'id': id, 'name': name}));
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  /// The last chosen service comes back after a restart (platform admin only).
+  Future<void> _restoreActAs() async {
+    if (!isPlatformAdmin) return;
+    try {
+      final raw = await _storage.read(key: _actAsKey);
+      if (raw == null) return;
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      actAsId = '${m['id']}';
+      actAsName = m['name'] as String?;
+      api.actAsService = actAsId;
+    } catch (_) {}
+  }
+
   /// On start: a stored, still valid token signs the user in without the password.
   Future<void> restore() async {
     String? stored;
     if (AppConfig.preview && Uri.base.queryParameters['token'] != null) {
       api.token = Uri.base.queryParameters['token'];
       await _loadProfile(api.token!);
+      await _restoreActAs();
       notifyListeners();
       return;
     }
@@ -53,6 +87,7 @@ class Session extends ChangeNotifier {
     api.token = stored;
     try {
       await _loadProfile(stored);
+      await _restoreActAs();
     } on ApiException catch (e) {
       if (!e.isOffline) {
         await signOut();
@@ -80,6 +115,7 @@ class Session extends ChangeNotifier {
     }
     api.token = token;
     await _loadProfile(token);
+    await _restoreActAs();
     expired = false;
     try {
       await _storage.write(key: _tokenKey, value: token);
@@ -100,6 +136,9 @@ class Session extends ChangeNotifier {
     organizationName = null;
     organizationId = null;
     roles = {};
+    actAsId = null;
+    actAsName = null;
+    api.actAsService = null;
     this.expired = expired;
     try {
       await _storage.delete(key: _tokenKey);

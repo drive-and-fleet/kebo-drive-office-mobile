@@ -41,6 +41,10 @@ class OfficeApi {
   Future<List<Json>> services() async =>
       _list(await api.get('/api/v1/directory/partners')).where((p) => p['type'] == 'DRIVER_SERVICE' && p['status'] == 'ACTIVE').toList()
         ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
+  /// Every active driver service, for the platform admin's service picker (always the full list).
+  Future<List<Json>> allServices() async =>
+      _list(await api.get('/api/v1/directory/partners', asSelf: true)).where((p) => p['type'] == 'DRIVER_SERVICE' && p['status'] == 'ACTIVE').toList()
+        ..sort((a, b) => '${a['name']}'.compareTo('${b['name']}'));
   /// A service's e-mail settings (whether an order confirmation goes out by default).
   Future<Json?> emailSettings(String serviceId) async {
     final v = await api.get('/api/v1/email/settings/$serviceId');
