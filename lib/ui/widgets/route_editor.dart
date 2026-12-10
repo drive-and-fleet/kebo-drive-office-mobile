@@ -137,7 +137,9 @@ class StopLock {
 
 /// One stop of the route form (a new order's or an existing route's).
 class EditStop {
-  EditStop({this.typeId});
+  EditStop({this.typeId}) {
+    _watchContactName();
+  }
 
   /// An existing stop of the route, as the order detail sends it.
   factory EditStop.fromJson(Json j) {
@@ -174,6 +176,30 @@ class EditStop {
   double? lat;
   double? lng;
   String _pointAddress = '';
+
+  /// The phone (and e-mail) were filled in from a known person of this name. If the
+  /// name is then changed by hand, they belonged to somebody else: they are cleared.
+  String? _contactFilledFor;
+
+  void _watchContactName() {
+    contactName.addListener(() {
+      final filledFor = _contactFilledFor;
+      if (filledFor != null && contactName.text.trim() != filledFor) {
+        _contactFilledFor = null;
+        contactPhone.clear();
+        contactEmail = null;
+      }
+    });
+  }
+
+  /// A known contact picked (suggestion, earlier contact at the address, saved place).
+  void fillContact({required String name, String? phone, String? email}) {
+    _contactFilledFor = null;
+    contactName.text = name;
+    contactPhone.text = phone ?? '';
+    if (email != null && email.isNotEmpty) contactEmail = email;
+    _contactFilledFor = name.trim().isEmpty ? null : name.trim();
+  }
 
   /// The point was picked in this edit: only then is it sent (an unchanged address keeps its stored point).
   bool pickedNow = false;
@@ -572,8 +598,12 @@ class _RouteEditorState extends State<RouteEditor> {
                   if (p.companyName != null && s.company.text.trim().isEmpty) s.company.text = p.companyName!;
                   s.setPoint(p.lat, p.lng);
                   if (!contactLocked) {
-                    if (s.contactName.text.trim().isEmpty && p.contactName != null) s.contactName.text = p.contactName!;
-                    if (s.contactPhone.text.trim().isEmpty && p.contactPhone != null) s.contactPhone.text = p.contactPhone!;
+                    if (s.contactName.text.trim().isEmpty && s.contactPhone.text.trim().isEmpty && p.contactName != null) {
+                      s.fillContact(name: p.contactName!, phone: p.contactPhone);
+                    } else {
+                      if (s.contactName.text.trim().isEmpty && p.contactName != null) s.contactName.text = p.contactName!;
+                      if (s.contactPhone.text.trim().isEmpty && p.contactPhone != null) s.contactPhone.text = p.contactPhone!;
+                    }
                   }
                   _changed();
                   widget.api.placeContacts(p.address).then((list) {
@@ -598,11 +628,7 @@ class _RouteEditorState extends State<RouteEditor> {
                       ActionChip(
                         shape: const RoundedRectangleBorder(side: BorderSide(color: AppColors.ruleFirm)),
                         label: Text('${c['name']}'),
-                        onPressed: () => setState(() {
-                          s.contactName.text = '${c['name'] ?? ''}';
-                          s.contactPhone.text = '${c['phone'] ?? ''}';
-                          if ('${c['email'] ?? ''}'.isNotEmpty) s.contactEmail = '${c['email']}';
-                        }),
+                        onPressed: () => setState(() => s.fillContact(name: '${c['name'] ?? ''}', phone: '${c['phone'] ?? ''}', email: '${c['email'] ?? ''}')),
                       ),
                   ]),
                 ])),
@@ -619,10 +645,7 @@ class _RouteEditorState extends State<RouteEditor> {
                               value: p,
                             ))
                         .toList(),
-                    onPicked: (p) => setState(() {
-                      s.contactPhone.text = '${p['phone'] ?? ''}';
-                      if ('${p['email'] ?? ''}'.isNotEmpty) s.contactEmail = '${p['email']}';
-                    }),
+                    onPicked: (p) => setState(() => s.fillContact(name: '${p['name'] ?? s.contactName.text}', phone: '${p['phone'] ?? ''}', email: '${p['email'] ?? ''}')),
                   ),
                 ),
                 const SizedBox(width: 8),

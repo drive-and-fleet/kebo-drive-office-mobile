@@ -62,6 +62,9 @@ jobs:
           sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = hu.flottafuvar.iroda;/PRODUCT_BUNDLE_IDENTIFIER = hu.flottafuvar.iroda.teszt;/' ios/Runner.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName FF Iroda Teszt' -c 'Set :CFBundleName FF Iroda Teszt' ios/Runner/Info.plist
           grep -c 'hu.flottafuvar.iroda.teszt;' ios/Runner.xcodeproj/project.pbxproj
+          # A teszt app ikonja: piros „TESZT” csíkkal (AppIconTeszt).
+          sed -i '' 's/ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;/ASSETCATALOG_COMPILER_APPICON_NAME = AppIconTeszt;/' ios/Runner.xcodeproj/project.pbxproj
+          grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIconTeszt;' ios/Runner.xcodeproj/project.pbxproj
       - run: flutter pub get
       - name: Aláírás (tanúsítvány + App Store profil)
         run: |

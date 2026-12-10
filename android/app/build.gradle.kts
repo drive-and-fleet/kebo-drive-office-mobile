@@ -39,6 +39,8 @@ android {
         versionName = flutter.versionName
         if (isTeszt) applicationIdSuffix = ".teszt"
         manifestPlaceholders["appLabel"] = if (isTeszt) "FF Iroda Teszt" else "FF Iroda"
+        // A teszt app ikonján piros „TESZT” csík (az élesé változatlan).
+        manifestPlaceholders["appIcon"] = if (isTeszt) "@mipmap/ic_launcher_teszt" else "@mipmap/ic_launcher"
     }
 
     // Release key: android/key.properties (the CI/CD writes it from secrets; never committed).
