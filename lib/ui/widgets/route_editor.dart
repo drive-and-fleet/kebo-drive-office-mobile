@@ -96,6 +96,7 @@ class StopRules {
     for (var i = 0; i < stops.length; i++) {
       final s = stops[i];
       final n = i + 1;
+      if (!isEmailOrEmpty(s.contactEmail.text)) return 'A(z) $n. megálló e-mail címe érvénytelen.';
       if (typeById(s.typeId) == null) return 'A(z) $n. megálló típusa nincs kiválasztva.';
       if (!allowed(s.typeId, i, stops.length)) {
         final name = nameOf(s);
@@ -148,7 +149,6 @@ class EditStop {
       ..stopKey = j['stopKey']?.toString()
       ..typeName = j['stopTypeName']?.toString()
       ..behavior = j['stopType']?.toString()
-      ..contactEmail = j['contactEmail']?.toString()
       ..at = parseTime(j['plannedFrom'])
       ..leaveAt = parseTime(j['plannedTo'])
       ..leaveDayOnly = isFlag(j['plannedToTbd'])
@@ -159,6 +159,7 @@ class EditStop {
     s.address.text = '${j['addressLine'] ?? ''}';
     s.contactName.text = '${j['contactName'] ?? ''}';
     s.contactPhone.text = '${j['contactPhone'] ?? ''}';
+    s.contactEmail.text = '${j['contactEmail'] ?? ''}';
     s.notes.text = '${j['notes'] ?? ''}';
     s._pointAddress = s.address.text;
     return s;
@@ -168,11 +169,12 @@ class EditStop {
   String? typeId;
   String? typeName;
   String? behavior;
-  String? contactEmail;
   final company = TextEditingController();
   final address = TextEditingController();
   final contactName = TextEditingController();
   final contactPhone = TextEditingController();
+  /// Where the stop's protocol goes (handover / receiving contact).
+  final contactEmail = TextEditingController();
   final notes = TextEditingController();
   double? lat;
   double? lng;
@@ -188,7 +190,7 @@ class EditStop {
       if (filledFor != null && contactName.text.trim() != filledFor) {
         _contactFilledFor = null;
         contactPhone.clear();
-        contactEmail = null;
+        contactEmail.clear();
       }
     });
   }
@@ -198,7 +200,7 @@ class EditStop {
     _contactFilledFor = null;
     contactName.text = name;
     contactPhone.text = phone ?? '';
-    if (email != null && email.isNotEmpty) contactEmail = email;
+    if (email != null && email.isNotEmpty) contactEmail.text = email;
     _contactFilledFor = name.trim().isEmpty ? null : name.trim();
   }
 
@@ -231,6 +233,7 @@ class EditStop {
     address.text = other.address.text;
     contactName.text = other.contactName.text;
     contactPhone.text = other.contactPhone.text;
+    contactEmail.text = other.contactEmail.text;
     lat = other.lat;
     lng = other.lng;
     _pointAddress = other._pointAddress;
@@ -239,11 +242,14 @@ class EditStop {
   }
 
   void dispose() {
-    for (final c in [company, address, contactName, contactPhone, notes]) {
+    for (final c in [company, address, contactName, contactPhone, contactEmail, notes]) {
       c.dispose();
     }
   }
 }
+
+/// Empty, or a plausible e-mail address.
+bool isEmailOrEmpty(String v) => v.trim().isEmpty || RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim());
 
 String? _blank(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 String _iso(DateTime d) => d.toUtc().toIso8601String();
@@ -266,7 +272,7 @@ String _iso(DateTime d) => d.toUtc().toIso8601String();
       'companyName': ?_blank(s.company),
       'contactName': ?_blank(s.contactName),
       'contactPhone': ?_blank(s.contactPhone),
-      'contactEmail': ?s.contactEmail,
+      'contactEmail': ?_blank(s.contactEmail),
       'notes': ?_blank(s.notes),
       if (s.at != null) 'plannedFrom': _iso(s.at!),
       if (s.at != null) 'plannedEstimated': i > 0 && s.estimated,
@@ -631,7 +637,7 @@ class _RouteEditorState extends State<RouteEditor> {
             ],
             if (contactLocked)
               _gap(_Facts([
-                ('Kapcsolattartó', [s.contactName.text.trim(), s.contactPhone.text.trim()].where((x) => x.isNotEmpty).join(' · ').ifEmpty('—')),
+                ('Kapcsolattartó', [s.contactName.text.trim(), s.contactPhone.text.trim(), s.contactEmail.text.trim()].where((x) => x.isNotEmpty).join(' · ').ifEmpty('—')),
               ]))
             else ...[
               if (s.knownContacts.isNotEmpty)
@@ -666,6 +672,12 @@ class _RouteEditorState extends State<RouteEditor> {
                 const SizedBox(width: 8),
                 Expanded(flex: 2, child: TextField(controller: s.contactPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefon'))),
               ])),
+              _gap(TextField(
+                controller: s.contactEmail,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: InputDecoration(labelText: i == 0 ? 'Átadó e-mail (ide megy a jegyzőkönyv)' : 'Átvevő e-mail (ide megy a jegyzőkönyv)'),
+              )),
             ],
             if (i > 0 && lock == null && s.at != null)
               _gap(Container(

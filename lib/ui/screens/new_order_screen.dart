@@ -35,6 +35,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final _model = TextEditingController();
   final _userName = TextEditingController();
   final _userPhone = TextEditingController();
+  final _userEmail = TextEditingController();
   final _notes = TextEditingController();
   List<EditStop> _stops = [];
   /// Extra fields of the service–fleet pair (e.g. Engedélyszám, MTR fuvar), with their values.
@@ -170,6 +171,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _model.text = '${v['model'] ?? ''}';
       _userName.text = '${v['userName'] ?? ''}';
       _userPhone.text = '${v['userPhone'] ?? ''}';
+      _userEmail.text = '${v['userEmail'] ?? ''}';
     });
   }
 
@@ -179,6 +181,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     if (widget.platformAdmin && _serviceId == null) return 'Válassz sofőrszolgálatot.';
     if (_fleetId == null) return 'Válaszd ki a flottakezelőt.';
     if (_plate.text.trim().isEmpty) return 'Add meg a rendszámot.';
+    if (!isEmailOrEmpty(_userEmail.text)) return 'A használó e-mail címe érvénytelen.';
     return _rules!.problem(_stops);
   }
 
@@ -204,6 +207,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           'model': ?blank(_model),
           'userName': ?blank(_userName),
           'userPhone': ?blank(_userPhone),
+          'userEmail': ?blank(_userEmail),
           'stops': stops,
           'legs': legs,
         }
@@ -226,7 +230,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   /// "Újrakezdés": the whole form back to empty (asks first when something is filled in).
   Future<void> _startOver() async {
     final filled = _fleetId != null ||
-        [_plate, _make, _model, _userName, _userPhone, _notes].any((c) => c.text.trim().isNotEmpty) ||
+        [_plate, _make, _model, _userName, _userPhone, _userEmail, _notes].any((c) => c.text.trim().isNotEmpty) ||
         _stops.length > 2 ||
         _stops.any((s) => s.address.text.trim().isNotEmpty || s.company.text.trim().isNotEmpty || s.at != null);
     if (filled) {
@@ -262,7 +266,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         widget.api.serviceOrgId = null;
         _vehicles = const [];
       }
-      for (final c in [_plate, _make, _model, _userName, _userPhone, _notes, ..._fieldText.values]) {
+      for (final c in [_plate, _make, _model, _userName, _userPhone, _userEmail, _notes, ..._fieldText.values]) {
         c.clear();
       }
       _fieldBool.clear();
@@ -338,6 +342,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   const SizedBox(width: 8),
                   Expanded(child: TextField(controller: _userPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefon'))),
                 ]),
+                TextField(
+                  controller: _userEmail,
+                  keyboardType: TextInputType.emailAddress,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'Használó e-mail (opcionális)'),
+                ),
               ]),
               if (_orderFields.isNotEmpty) ...[
                 const SectionHead('További adatok'),
