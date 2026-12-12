@@ -28,3 +28,13 @@ String isoDay(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
 
 const _weekdays = ['hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
 String weekday(DateTime d) => _weekdays[d.weekday - 1];
+
+/// A "true / 1" flag from the API.
+bool isFlag(dynamic v) => v == true || v == 1 || '$v' == 'true' || '$v' == '1';
+
+/// A planned time; with only the day known: "2026.12.10 – időpont egyeztetés alatt".
+String fmtPlanned(dynamic value, dynamic dayOnly) {
+  final d = parseTime(value);
+  if (d == null) return '—';
+  return isFlag(dayOnly) ? '${fmtDate(d)} – időpont egyeztetés alatt' : '${fmtDate(d)} ${fmtTime(d)}';
+}

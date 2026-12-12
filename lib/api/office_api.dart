@@ -55,6 +55,9 @@ class OfficeApi {
       _list(await api.get('/api/v1/configuration/route-templates')).where((t) => (t['status'] ?? 'ACTIVE') == 'ACTIVE').toList()
         ..sort((a, b) => ((a['sortOrder'] ?? 0) as num).compareTo((b['sortOrder'] ?? 0) as num));
   Future<List<Json>> stopTypes() async => _list(await api.get('/api/v1/configuration/stop-types'));
+  /// Extra order fields of one driver service – fleet pair (e.g. Engedélyszám, MTR fuvar).
+  Future<List<Json>> orderFields(String serviceOrgId, String fleetOrgId) async =>
+      _list(await api.get('/api/v1/configuration/order-fields', query: {'serviceOrgId': serviceOrgId, 'fleetOrgId': fleetOrgId}));
   /// What each stop type does (first / middle / last allowed, the driver waits).
   Future<List<Json>> stopBehaviors() async => _list(await api.get('/api/v1/configuration/stop-behaviors'));
   /// The cars the service has carried (for recognising a plate).

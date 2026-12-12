@@ -439,8 +439,11 @@ class TripCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (showDay && start != null)
                   Text('${_wdShort[start.weekday - 1]} ${two(start.day)}.', style: const TextStyle(fontSize: 12, color: AppColors.ink600)),
-                Text(start == null ? '—' : fmtTime(start),
-                    style: const TextStyle(fontFamily: condensed, fontSize: 22, fontWeight: FontWeight.w700, fontFeatures: tabular)),
+                if (isFlag(trip['plannedTimeTbd']))
+                  const Text('egész nap', style: TextStyle(fontFamily: condensed, fontSize: 16, fontWeight: FontWeight.w700))
+                else
+                  Text(start == null ? '—' : fmtTime(start),
+                      style: const TextStyle(fontFamily: condensed, fontSize: 22, fontWeight: FontWeight.w700, fontFeatures: tabular)),
               ]),
             ),
             Expanded(

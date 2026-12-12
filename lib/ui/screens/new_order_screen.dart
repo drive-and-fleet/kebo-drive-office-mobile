@@ -37,6 +37,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final _userPhone = TextEditingController();
   final _notes = TextEditingController();
   List<EditStop> _stops = [];
+  /// Extra fields of the service–fleet pair (e.g. Engedélyszám, MTR fuvar), with their values.
+  List<Json> _orderFields = const [];
+  final Map<String, TextEditingController> _fieldText = {};
+  final Map<String, bool?> _fieldBool = {};
   bool _sendConfirmation = false;
   bool _saving = false;
   /// Bumped by a reset, so every field (drop-downs and the route editor too) starts fresh.
@@ -90,6 +94,54 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     widget.api.serviceOrgId = id;
     _loadVehicles();
     _loadConfirmationDefault();
+    _loadOrderFields();
+  }
+
+  void _pickFleet(String? id) {
+    setState(() => _fleetId = id);
+    _loadOrderFields();
+  }
+
+  /// The pair's extra fields; another pair keeps only the values of its own fields.
+  void _loadOrderFields() {
+    final service = widget.platformAdmin ? _serviceId : widget.ownOrgId;
+    final fleet = _fleetId;
+    if (service == null || fleet == null) {
+      setState(() => _orderFields = const []);
+      return;
+    }
+    widget.api.orderFields(service, fleet).then<void>((fields) {
+      if (!mounted || fleet != _fleetId) return;
+      setState(() => _orderFields = fields);
+    }, onError: (Object _) {
+      if (mounted) setState(() => _orderFields = const []);
+    });
+  }
+
+  TextEditingController _textOf(String fieldId) => _fieldText.putIfAbsent(fieldId, TextEditingController.new);
+
+  /// The filled-in extra fields as the API takes them (empty ones are left out).
+  List<Json> _customFields() {
+    final out = <Json>[];
+    for (final f in _orderFields) {
+      final id = '${f['id']}';
+      if ('${f['fieldType']}' == 'BOOLEAN') {
+        final value = _fieldBool[id];
+        if (value != null) out.add({'fieldId': id, 'value': value});
+      } else {
+        final text = _textOf(id).text.trim();
+        if (text.isNotEmpty) out.add({'fieldId': id, 'value': text});
+      }
+    }
+    return out;
+  }
+
+  @override
+  void dispose() {
+    for (final c in _fieldText.values) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   // ── the car ──
@@ -144,6 +196,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       if (widget.platformAdmin) 'serviceOrgId': _serviceId,
       'notes': ?blank(_notes),
       'sendConfirmation': _sendConfirmation,
+      if (_customFields().isNotEmpty) 'customFields': _customFields(),
       'vehicles': [
         {
           'registrationNumber': _plate.text.trim().toUpperCase(),
@@ -209,9 +262,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         widget.api.serviceOrgId = null;
         _vehicles = const [];
       }
-      for (final c in [_plate, _make, _model, _userName, _userPhone, _notes]) {
+      for (final c in [_plate, _make, _model, _userName, _userPhone, _notes, ..._fieldText.values]) {
         c.clear();
       }
+      _fieldBool.clear();
+      _orderFields = const [];
       // The old fields are still on screen in this frame: dispose their controllers after it.
       final old = _stops;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -262,7 +317,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Flottakezelő'),
                   items: [for (final f in fleets) DropdownMenuItem(value: '${f['id']}', child: Text('${f['name']}', overflow: TextOverflow.ellipsis))],
-                  onChanged: (v) => setState(() => _fleetId = v),
+                  onChanged: _pickFleet,
                 ),
                 SuggestField<Json>(
                   controller: _plate,
@@ -284,6 +339,25 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   Expanded(child: TextField(controller: _userPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefon'))),
                 ]),
               ]),
+              if (_orderFields.isNotEmpty) ...[
+                const SectionHead('További adatok'),
+                _Block(children: [
+                  for (final f in _orderFields)
+                    if ('${f['fieldType']}' == 'BOOLEAN')
+                      DropdownButtonFormField<bool?>(
+                        initialValue: _fieldBool['${f['id']}'],
+                        decoration: InputDecoration(labelText: '${f['label']}'),
+                        items: const [
+                          DropdownMenuItem<bool?>(value: null, child: Text('Nincs megadva')),
+                          DropdownMenuItem<bool?>(value: true, child: Text('Igen')),
+                          DropdownMenuItem<bool?>(value: false, child: Text('Nem')),
+                        ],
+                        onChanged: (v) => setState(() => _fieldBool['${f['id']}'] = v),
+                      )
+                    else
+                      TextField(controller: _textOf('${f['id']}'), decoration: InputDecoration(labelText: '${f['label']}')),
+                ]),
+              ],
               SectionHead('Útvonal (${_stops.length} megálló, ${_stops.length - 1} út)'),
               RouteEditor(api: widget.api, rules: rules, stops: _stops, templates: _templates, onChanged: () => setState(() {})),
               const SectionHead('Megjegyzés'),

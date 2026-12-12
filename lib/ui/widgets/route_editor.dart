@@ -151,6 +151,7 @@ class EditStop {
       ..contactEmail = j['contactEmail']?.toString()
       ..at = parseTime(j['plannedFrom'])
       ..leaveAt = parseTime(j['plannedTo'])
+      ..leaveDayOnly = isFlag(j['plannedToTbd'])
       ..estimated = j['plannedEstimated'] == true || j['plannedEstimated'] == 1
       ..lat = num(j['latitude'])
       ..lng = num(j['longitude']);
@@ -210,6 +211,8 @@ class EditStop {
 
   /// A stop where the car is left: when it is taken on again.
   DateTime? leaveAt;
+  /// Only the day of [leaveAt] is known ("időpont egyeztetés alatt"): it stands at the day's start.
+  bool leaveDayOnly = false;
   String? etaNote;
   List<Json> knownContacts = const [];
 
@@ -268,6 +271,7 @@ String _iso(DateTime d) => d.toUtc().toIso8601String();
       if (s.at != null) 'plannedFrom': _iso(s.at!),
       if (s.at != null) 'plannedEstimated': i > 0 && s.estimated,
       if (leaves && s.leaveAt != null) 'plannedTo': _iso(s.leaveAt!),
+      if (leaves && s.leaveAt != null) 'plannedToTbd': s.leaveDayOnly,
       if (s.pickedNow && s.hasPoint) ...{'latitude': s.lat, 'longitude': s.lng, 'positionSource': 'SUGGEST'},
     });
   }
@@ -279,7 +283,8 @@ String _iso(DateTime d) => d.toUtc().toIso8601String();
         'fromStopSequenceNo': i + 1,
         'toStopSequenceNo': i + 2,
         if (rules.departureOf(stops, i) != null) 'plannedStart': _iso(rules.departureOf(stops, i)!),
-        if (stops[i + 1].at != null) 'plannedEnd': _iso(stops[i + 1].at!),
+        if (stops[i + 1].at != null && !_dayOnlyDeparture(rules, stops, i)) 'plannedEnd': _iso(stops[i + 1].at!),
+        'plannedTimeTbd': _dayOnlyDeparture(rules, stops, i),
       }
   ];
   return (body, legs);
@@ -423,6 +428,16 @@ class _RouteEditorState extends State<RouteEditor> {
       final prev = _stops[i - 1];
       final stop = _stops[i];
       if (_lock(stop) != null) continue;
+      // Only the day of the pickup-again is known: no arrival can be estimated from it.
+      if (_dayOnlyDeparture(_rules, _stops, i - 1)) {
+        if (stop.estimated) {
+          stop.at = null;
+          stop.estimated = false;
+          stop.etaNote = null;
+          _changed();
+        }
+        continue;
+      }
       final departure = _rules.departureOf(_stops, i - 1);
       if (departure == null || !prev.hasPoint || !stop.hasPoint) continue;
       try {
@@ -668,7 +683,23 @@ class _RouteEditorState extends State<RouteEditor> {
                 onTap: () async {
                   final d = await _pickDateTime(s.leaveAt ?? s.at);
                   if (d == null) return;
-                  s.leaveAt = d;
+                  // A picked time is exact; with "csak a nap ismert" only its day counts.
+                  s.leaveAt = s.leaveDayOnly ? DateTime(d.year, d.month, d.day) : d;
+                  _changed();
+                  _estimate();
+                },
+              )),
+            if (leaves && !(lock?.departed ?? false))
+              _gap(CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: s.leaveDayOnly,
+                title: const Text('Csak a nap ismert (időpont egyeztetés alatt)'),
+                onChanged: (v) {
+                  s.leaveDayOnly = v ?? false;
+                  final d = s.leaveAt;
+                  if (d != null) s.leaveAt = s.leaveDayOnly ? DateTime(d.year, d.month, d.day) : DateTime(d.year, d.month, d.day, 8);
                   _changed();
                   _estimate();
                 },
@@ -684,6 +715,10 @@ class _RouteEditorState extends State<RouteEditor> {
 
   Widget _gap(Widget w) => Padding(padding: const EdgeInsets.only(bottom: 10), child: w);
 }
+
+/// The trip leaves a stop where the car was left and only the day of that is known.
+bool _dayOnlyDeparture(StopRules rules, List<EditStop> stops, int i) =>
+    i > 0 && rules.leavesCar(stops[i].typeId, i, stops.length) && stops[i].leaveDayOnly && stops[i].leaveAt != null;
 
 extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
