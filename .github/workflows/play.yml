@@ -90,7 +90,7 @@ jobs:
         with:
           name: aab
           path: ff-iroda-*.aab
-          retention-days: 30
+          retention-days: 1
       - name: Feltöltés a Google Play zárt tesztjére
         if: steps.v.outputs.skip != 'true' && env.PLAY_JSON != ''
         uses: r0adkll/upload-google-play@v1
