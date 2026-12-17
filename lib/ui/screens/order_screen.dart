@@ -518,7 +518,7 @@ class _StopCard extends StatelessWidget {
                   if (estimated) const TextSpan(text: '  ±30 p', style: TextStyle(fontSize: 12)),
                 ]), style: TextStyle(fontWeight: FontWeight.w700, fontFeatures: tabular, color: estimated ? AppColors.signalAmber : AppColors.ink900)),
               if (stop['plannedTo'] != null)
-                Text('tovább: ${fmtDateTime(stop['plannedTo'])}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.signalViolet, fontFeatures: tabular)),
+                Text('tovább: ${fmtPlanned(stop['plannedTo'], stop['plannedToTbd'])}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.signalViolet, fontFeatures: tabular)),
               const SizedBox(height: 4),
               if ('${stop['companyName'] ?? ''}'.trim().isNotEmpty) Text('${stop['companyName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
               Text('${stop['addressLine'] ?? '—'}'),
@@ -642,12 +642,12 @@ class _LegCard extends StatelessWidget {
               const TableRow(children: [SizedBox(), _Th('Terv'), _Th('Tény')]),
               TableRow(children: [
                 const _Th('Felvétel', left: true),
-                _Td(fmtDateTime(leg['plannedStart'])),
+                _Td(fmtPlanned(leg['plannedStart'], leg['plannedTimeTbd'])),
                 _Td(started ? fmtAfter(leg['plannedStart'], leg['actualStart']) : '—'),
               ]),
               TableRow(children: [
                 const _Th('Leadás', left: true),
-                _Td('${estimated ? '~ ' : ''}${fmtDateTime(leg['plannedEnd'])}', color: estimated ? AppColors.signalAmber : null),
+                _Td(isFlag(leg['plannedTimeTbd']) ? '—' : '${estimated ? '~ ' : ''}${fmtDateTime(leg['plannedEnd'])}', color: estimated ? AppColors.signalAmber : null),
                 _Td(leg['actualEnd'] != null ? fmtAfter(leg['plannedEnd'], leg['actualEnd']) : (started ? 'úton' : '—')),
               ]),
             ],
